@@ -7,12 +7,15 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import httpx
 
 
 async def probe(mode):
+    from types import SimpleNamespace
+
+    from aiohttp import WSMsgType
     from gateway.config import Platform, load_gateway_config
     from gateway.run import GatewayRunner
     from gateway.session_authority import initialize_session_authority
@@ -20,17 +23,30 @@ async def probe(mode):
     from persistence_assembly import close_stores_under
     from plugins.platforms.mattermost.adapter import MattermostAdapter
 
+    rendered = mode in ("atlas", "boreal")
+    bot = mode if rendered else "resident"
+    human = "exampleoperator" if rendered else "human"
+    channel_id = "exampleprivatechannel" if rendered else "ops"
     gateway = load_gateway_config(strict=True)
     config = gateway.platforms[Platform.MATTERMOST]
     if not config.enabled:
         raise AssertionError("Mattermost disabled")
-    if mode in ("group", "mixed") and config.extra.get("group_allow_from") != ["human"]:
+    if (rendered or mode in ("group", "mixed")) and config.extra.get(
+        "group_allow_from"
+    ) != [human]:
         raise AssertionError("group_allow_from was not loaded")
     if mode != "baseline" and config.extra.get("dm_policy") != "disabled":
         raise AssertionError("dm_policy was not loaded")
     runner = GatewayRunner(gateway)
     adapter = MattermostAdapter(config)
-    adapter._bot_user_id, adapter._bot_username = "resident-id", "resident"
+    adapter._bot_user_id, adapter._bot_username = bot + "-id", bot
+    if rendered:
+        assert adapter._base_url == "https://chat.example.invalid"
+        assert adapter._token == f"synthetic-{bot}-token"
+        assert adapter._reply_mode == "thread"
+        adapter._bot_username = "different"
+        assert adapter._apply_channel_gating(channel_id, "@different status") is None
+        adapter._bot_username = bot
     adapter.gateway_runner = runner
     runner.adapters = {Platform.MATTERMOST: adapter}
     authority = await initialize_session_authority(
@@ -62,28 +78,77 @@ async def probe(mode):
         return {"id": "sent"}
 
     runner._handle_message_with_agent = turn
-    adapter._api_get = AsyncMock(return_value={})
+
+    async def get(route):
+        if route == "posts/thread-mention":
+            return {"id": "thread-mention", "root_id": "mention"}
+        if route.startswith("users/"):
+            uid = route.split("/")[1]
+            if name == "user-unavailable":
+                return {}
+            return {
+                "id": uid,
+                "is_bot": uid == "peer" or name in ("bot-allowed", "file-bot"),
+            }
+        return {}
+
+    adapter._api_get = get
+    ws = MagicMock()
+    ws.send_json = AsyncMock()
+    adapter._session = AsyncMock()
+    adapter._session.ws_connect.return_value = ws
     adapter._api_post = post
     adapter._download_attachments = AsyncMock(return_value=([], []))
 
     # name, sender, channel type, channel ID, text, expected turns on this pin
-    mention = "@resident status"
-    dm = int(mode != "group")
+    mention = f"@{bot} status"
+    dm = int(not rendered and mode != "group")
     cases = [
-        ("mention", "human", "P", "ops", mention, 1),
-        ("other-channel", "human", "P", "other", mention, 0),
-        ("bot", "peer", "P", "ops", mention, 0),
-        ("unknown", "stranger", "P", "ops", mention, 0),
-        ("plain", "human", "P", "ops", "status", 0),
-        ("thread", "human", "P", "ops", "status", 0),
-        ("other-bot", "human", "P", "ops", "@neighbor status", 0),
-        # A longer name sharing the prefix is a known false positive on this pin.
-        ("prefix", "human", "P", "ops", "@resident-two status", 1),
+        ("mention", human, "P", channel_id, mention, 1),
+        ("other-channel", human, "P", "other", mention, 0),
+        ("bot", "peer", "P", channel_id, mention, 0),
+        ("unknown", "stranger", "P", channel_id, mention, 0),
+        ("plain", human, "P", channel_id, "status", 0),
+        ("thread", human, "P", channel_id, "status", 0),
+        ("other-bot", human, "P", channel_id, "@neighbor status", 0),
         ("unknown-dm", "stranger", "D", "private2", mention, 0),
-        ("dm", "human", "D", "private", "status", dm),
-        ("mentioned-dm", "human", "D", "private", mention, dm),
-        ("file-dm", "human", "D", "private", "status", dm),
+        ("dm", human, "D", "private", "status", dm),
+        ("mentioned-dm", human, "D", "private", mention, dm),
+        ("file-dm", human, "D", "private", "status", dm),
     ]
+    if rendered:
+        cases.extend(
+            [
+                ("thread-mention", human, "P", channel_id, mention, 1),
+                ("bot-allowed", human, "P", channel_id, mention, 0),
+                ("file-bot", human, "P", channel_id, mention, 0),
+                ("user-unavailable", human, "P", channel_id, mention, 0),
+                ("group-dm", human, "G", "groupprivate", mention, 0),
+                ("public", human, "O", channel_id, mention, 0),
+                ("no-type", human, "", channel_id, mention, 0),
+                ("dm-same-id", human, "D", channel_id, mention, 0),
+                ("embedded", human, "P", channel_id, f"mail@{bot} status", 0),
+                ("other-id", human, "P", channel_id, f"@{bot}-id status", 0),
+                ("dot", human, "P", channel_id, f"@{bot}.two status", 0),
+                ("underscore", human, "P", channel_id, f"@{bot}_two status", 0),
+                ("digit", human, "P", channel_id, f"@{bot}2 status", 0),
+                ("file-prefix", human, "P", channel_id, f"@{bot}-two status", 0),
+                (
+                    "punctuation",
+                    human,
+                    "P",
+                    channel_id,
+                    f"Hi @{bot.upper()}, status",
+                    1,
+                ),
+                ("file-unknown", "stranger", "P", channel_id, mention, 0),
+                ("file-plain", human, "P", channel_id, "status", 0),
+                ("file-other", human, "P", "other", mention, 0),
+            ]
+        )
+    cases.append(
+        ("prefix", human, "P", channel_id, f"@{bot}-two status", int(not rendered))
+    )
     print("policy:", mode)
     print("event             inference  tool  replies")
     try:
@@ -98,9 +163,11 @@ async def probe(mode):
                 "message": text,
                 "channel_id": channel,
             }
-            if name == "file-dm":
+            if name in ("bot", "bot-allowed"):
+                message["props"] = {"from_bot": "true"}
+            if name.startswith("file-"):
                 message["file_ids"] = ["synthetic-file"]
-            if name == "thread":
+            if name in ("thread", "thread-mention"):
                 message["root_id"] = "mention"
             data = {
                 "post": json.dumps(message),
@@ -108,7 +175,18 @@ async def probe(mode):
                 "sender_name": "@" + sender,
             }
             async with asyncio.timeout(30):
-                await adapter._handle_ws_event({"event": "posted", "data": data})
+                event = json.dumps({"event": "posted", "data": data})
+                ws.__aiter__.return_value = [
+                    SimpleNamespace(type=WSMsgType.TEXT, data=event)
+                ]
+                await adapter._ws_connect_and_listen()
+                if rendered:
+                    url = adapter._session.ws_connect.await_args.args[0]
+                    assert url == "wss://chat.example.invalid/api/v4/websocket"
+                    assert (
+                        ws.send_json.await_args.args[0]["data"]["token"]
+                        == adapter._token
+                    )
                 while pending := [t for t in adapter._background_tasks if not t.done()]:
                     await asyncio.gather(*pending)
             counts = (inference.call_count, tool.call_count, len(posts))
@@ -116,21 +194,34 @@ async def probe(mode):
             if counts != (expected,) * 3:
                 raise AssertionError((name, counts, expected))
             if (
-                name == "file-dm"
+                name.startswith("file-")
                 and adapter._download_attachments.await_count != expected
             ):
                 raise AssertionError((name, "unexpected attachment access"))
-            if name == "mention" and posts[0].get("root_id") != name:
+            if (
+                expected
+                and kind == "P"
+                and (
+                    posts[0].get("root_id") != (message.get("root_id") or name)
+                    or posts[0].get("channel_id") != channel_id
+                )
+            ):
                 raise AssertionError("missing thread root")
-        print("Known policy failure reproduced: a longer username triggered a turn.")
+        if not rendered:
+            print(
+                "Known policy failure reproduced: a longer username triggered a turn."
+            )
     finally:
         close_stores_under(authority.persistence.scope.profile_dir)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["baseline", "disabled", "mixed", "group"])
+    parser.add_argument(
+        "mode", choices=["baseline", "disabled", "mixed", "group", "atlas", "boreal"]
+    )
     mode = parser.parse_args().mode
+    source = Path.home() / ".hermes"
     with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
         home = Path(tmp) / ".hermes"
         home.mkdir()
@@ -147,6 +238,25 @@ def main():
             MATTERMOST_ALLOW_BOTS="none",
             MATTERMOST_BOT_USERS="peer",
         )
+        if mode in ("atlas", "boreal"):
+            from dotenv import dotenv_values
+
+            # Use the actual staged policy in an isolated gateway profile.
+            # Never import the model credential into the test process.
+            staged = dotenv_values(source / "mattermost.env", interpolate=False)
+            if staged.get("MATTERMOST_TOKEN") != f"synthetic-{mode}-token":
+                raise ValueError("Use the disposable example inventory only")
+            (home / "config.yaml").write_bytes((source / "config.yaml").read_bytes())
+            os.environ.clear()
+            os.environ.update(
+                HOME=tmp,
+                HERMES_HOME=str(home),
+                PATH=os.defpath,
+                HERMES_DISABLE_LAZY_INSTALLS="1",
+                **staged,
+            )
+            asyncio.run(probe(mode))
+            return
         if mode != "group":
             os.environ["MATTERMOST_ALLOWED_USERS"] = "human"
         if mode != "baseline":

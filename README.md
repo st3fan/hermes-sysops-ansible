@@ -6,15 +6,16 @@ and [technology policy](TECHNOLOGY.md).
 
 **Current scope** — `site.yml` provisions a dedicated system account and installs
 the native Hermes CLI. It writes a host persona, LiteLLM configuration and
-private inference key. It leaves the gateway stopped and the bot token off the
-host. Keep activation blocked pending the [mention check](tests/README.md)
-and [provider error checks](tests/profile.md).
+private inference key. It stages the bot token separately and leaves the
+gateway stopped. The role includes a [pinned adapter patch](tests/README.md).
+Activation still requires the [provider error checks](tests/profile.md) and
+separate approval.
 
 ## Try the example
 
 Run from the repository root with Ansible Core. The example contains three
 fictional hosts, reserved domain names and dummy secrets. Use the validation tag
-to stay offline. Without it, the playbook installs software and writes the inference key.
+to stay offline. Without it, the playbook installs software and writes both credentials.
 
 ```sh
 ansible-playbook -i examples/inventory.yml site.yml --syntax-check
@@ -79,7 +80,11 @@ range below 1000. If a check fails, inspect the conflict before retrying. Do not
 remove existing user data to force a match.
 
 The unprivileged account fetches the selected tag and checks the commit,
-tracked files and installer digest before building the CLI. The build uses
+tracked files and installer digest before building the CLI. It applies a
+[reviewed patch](roles/hermes_sysops/files/mattermost.patch) to the
+Mattermost adapter as `hermes`. This is the only permitted change to tracked
+source. The role verifies SHA-256 digests of the upstream adapter, patch and
+result and accepts an already patched file on subsequent runs. The build uses
 the upstream installer’s Python bootstrap stage and the frozen core dependency
 set. A temporary profile and disabled lazy plugin installs keep the CLI check
 away from persistent memory. Only a verified release becomes `current`.
@@ -90,9 +95,11 @@ away from persistent memory. Only a verified release becomes `current`.
 | `releases/<commit>/` | Git checkout, build tools and Python environment |
 | `current/.venv/bin/hermes` | Selected CLI, to be run only as `hermes` |
 
-To change versions, review the tag, full commit and installer SHA-256 together
-in the [role defaults](roles/hermes_sysops/defaults/main.yml). Check that the
-bootstrap still supplies the expected uv version and repeat the admission tests.
+To change versions, review the tag, commit, installer and all three adapter
+digests in the [role defaults](roles/hermes_sysops/defaults/main.yml).
+Check that the bootstrap still supplies the expected uv version. Compare the
+upstream admission logic with the patch and repeat the complete event matrix
+before deploying. Retire the patch only after verifying equivalent behavior.
 Reapply the playbook with the reviewed pins. Prior releases are retained for
 explicit rollback. The agent can write its own files, so never invoke the
 installed CLI as root. Source checks do not attest to the entire virtual
@@ -106,7 +113,7 @@ alphanumeric first character. The bot identity may differ. The persona asks
 for dated local observations and forbids intervention. It cannot constrain
 the account's permissions.
 
-Ansible writes three files as `hermes` in `/var/lib/hermes/.hermes`, mode
+Ansible writes four files as `hermes` in `/var/lib/hermes/.hermes`, mode
 `0600`. The role refuses links and existing files without its management
 header. Inspect conflicts manually before adopting an existing profile.
 Reapplying replaces managed files, including manual edits, and preserves
@@ -125,11 +132,46 @@ plugins and account state.
   bearer key made of letters, digits, `.`, `_`, `~`, `+`, `/` or `-` with
   optional trailing `=` padding. Rotate it by changing private inventory
   and reapplying. Ansible suppresses template output and diffs.
+- `mattermost.env` holds the bot token and server URL separately from the
+  environment loaded by the CLI. The file is inert until explicitly loaded.
+  The token follows the same format as the inference key. Use an HTTPS
+  server name with an optional port and simple base path.
 
-The local shell runs as the same user and can read this key. Local memory
+The local shell runs as the same user and can read both credentials. Local memory
 and skill descriptions may enter model requests. Store only sanitized
 observations. Verify that LiteLLM and any proxy keep credentials out of
 error responses before enabling any agent. Never use a live key for testing.
+
+## Mattermost staging
+
+Use one private channel ID, explicit human user IDs and a distinct bot for
+each host. The role renders group-only authorization, disabled DMs, mandatory
+mentions, no bot admission and threaded replies. It omits the home channel
+because a rejected DM can otherwise trigger a warning post there.
+
+The patched adapter accepts only private channel events with the configured
+ID. Its authenticated username must match the inventory identity. Address it
+as `@atlas status` or `Hi @atlas, status`. The name is case insensitive.
+Start the mention at the beginning of the message or after whitespace.
+Follow it with whitespace, the end of the message or one of `, : ! ? ;`.
+A period, hyphen or underscore can be part of a longer username. An ID,
+email address or partial name cannot activate the bot.
+
+An otherwise eligible mention requires one Mattermost user lookup. The
+adapter drops the post before attachment downloads or dispatch if the
+sender ID is outside the explicit human list, the lookup fails, the
+returned ID differs or the account is marked as a bot. Confirm the bot
+can read these account records during the isolated integration test.
+
+The offline check loads the rendered settings as `hermes` and rejects
+competing authorization, unexpected configuration and existing Mattermost
+pairing files. Review conflicts manually. Never delete pairing state to
+force a successful run. Never source an account-writable file as root.
+
+Provisioning does not establish messaging safety. The [admission tests](tests/README.md)
+include an explicit pre-activation check. Keep the gateway stopped until it
+passes, the full event matrix passes, and the deployed permissions, bot
+identities, channel privacy and LiteLLM error handling have been verified.
 
 ## Test the role
 

@@ -37,8 +37,8 @@ This tests the context available to a model. The reply itself is scripted.
 
 The rejection case returns HTTP 401 with a generic authentication error.
 Expect a clear failure, one inference request and no fallback. The probe
-also scans output and persistent profile files other than the designated
-credential file for dummy secrets.
+also scans output and persistent profile files other than the two designated
+credential files for dummy secrets.
 
 ## Rotate the keys and change the model
 

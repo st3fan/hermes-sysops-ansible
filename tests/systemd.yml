@@ -40,7 +40,7 @@
       become_user: hermes
       environment:
         LC_ALL: C
-      loop: [., memories, skills, SOUL.md, config.yaml, .env]
+      loop: [., memories, skills, SOUL.md, config.yaml, .env, mattermost.env]
       register: hermes_permissions
       changed_when: false
       failed_when: >-

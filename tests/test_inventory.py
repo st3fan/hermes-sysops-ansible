@@ -81,6 +81,8 @@ class InventoryTests(unittest.TestCase):
             ("channel_id", "", "channel ID"),
             ("channel_id", "*", "channel ID"),
             ("mattermost_url", "http://chat.example.invalid", "HTTPS"),
+            ("mattermost_url", "https://chat.example.invalid:65536", "HTTPS"),
+            ("mattermost_url", "https://chat.example.invalid/${HOME}", "HTTPS"),
             ("litellm_url", "https://user:synthetic-key@example.invalid", "HTTPS"),
             ("model", "  ", "model name"),
             ("model", "${SYSOPS_LITELLM_API_KEY}", "model name"),
@@ -92,8 +94,11 @@ class InventoryTests(unittest.TestCase):
     def test_host_inputs(self):
         for key, value, message in [
             ("hermes_sysops_identity", None, "bot identity"),
+            ("hermes_sysops_channel_id", "other", "same Mattermost URL and channel"),
             ("hermes_sysops_identity", "ATLAS", "identities must be unique"),
             ("vault_bot_token", "", "nonempty bot token"),
+            ("vault_bot_token", "synthetic-$HOME", "dotenv-safe"),
+            ("vault_bot_token", "synthetic-token\nOTHER=bad", "dotenv-safe"),
             ("vault_bot_token", None, "nonempty bot token"),
             ("vault_litellm_key", " ", "nonempty bot token"),
             ("vault_litellm_key", "synthetic-$HOME", "dotenv-safe"),
