@@ -132,7 +132,9 @@ a warning post on a rejected DM in this test.
 
 ## Patch integrity
 
-The adapter must match either the original or patched digest. All other
+The adapter and gateway bootstrap must each match their original or patched
+digest. Repeat the checks below for `gateway/run_bootstrap.py` and
+`hermes_sysops_no_tcp_patch` as well as the adapter. All other
 tracked files must match the upstream commit. On a disposable guest, append
 a harmless comment to the adapter and reapply. Expect refusal before any
 upstream code runs. Restore the reviewed file and repeat with a copy of

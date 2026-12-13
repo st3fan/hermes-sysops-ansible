@@ -1,0 +1,51 @@
+--- a/gateway/run_bootstrap.py
++++ b/gateway/run_bootstrap.py
+@@ -810,5 +810,13 @@
+         # A client's own idle-exit gateway (TUI, chat -q) has that client waiting on a hard start budget
+         # (Ink's is 30 s), and the boot race the address wait covers is a supervised unit's.
+-        await start_gateway_runtime_api(runner, address_wait=0.0 if idle_exit else WEBAPP_ADDRESS_WAIT_SECONDS)
++        if os.environ.get("HERMES_SYSOPS_NO_TCP") == "1":
++            # Messaging only. Preserve the same mailbox recovery without publishing an API origin.
++            from gateway import run_runtime
++            runner.session_api = None
++            runner.webapp_status = {"state": "off", "url": None, "reason": None}
++            for authority in run_runtime._authorities(runner):
++                await run_runtime._recover_profile_bot_mailbox(runner, authority)
++        else:
++            await start_gateway_runtime_api(runner, address_wait=0.0 if idle_exit else WEBAPP_ADDRESS_WAIT_SECONDS)
+     except DashboardAuthRefusal as refusal:
+         # Fatal only here: a Webapp listener the gate refuses falls back to the private one. A refusal
+@@ -1108,16 +1116,22 @@
+             await await_session_socket_preload(ws_preload)
+             # READY only once adapters, cron and housekeeping run; missing systemd state just disables watchdog.
+-            publish_gateway_runtime_ready(runner)
+-            runner._start_systemd_watchdog()
+-            if idle_exit:
+-                from gateway.run_idle_exit import arm_unmanaged_idle_exit
+-                arm_unmanaged_idle_exit(runner)
++            if os.environ.get("HERMES_SYSOPS_NO_TCP") == "1":
++                # No native clients, hosted sessions, dashboard or interactive listener to supervise.
++                runner.session_runtime_descriptor.update(state="ready", capabilities=[])
++                runner._start_systemd_watchdog()
++                await runner.wait_for_shutdown()
+             else:
+-                # A supervised/explicit gateway serves Desktop and the dashboard SPA, which call the
+-                # dashboard routes right away: mount them now, after READY. A client's own idle-exit
+-                # gateway (chat -q, TUI) only uses the native WebSocket; it mounts on first request.
+-                from gateway.run_api import warm_gateway_dashboard
+-                warm_gateway_dashboard(runner)
+-            await wait_gateway_runtime(runner)
++                publish_gateway_runtime_ready(runner)
++                runner._start_systemd_watchdog()
++                if idle_exit:
++                    from gateway.run_idle_exit import arm_unmanaged_idle_exit
++                    arm_unmanaged_idle_exit(runner)
++                else:
++                    # A supervised/explicit gateway serves Desktop and the dashboard SPA, which call the
++                    # dashboard routes right away: mount them now, after READY. A client's own idle-exit
++                    # gateway (chat -q, TUI) only uses the native WebSocket; it mounts on first request.
++                    from gateway.run_api import warm_gateway_dashboard
++                    warm_gateway_dashboard(runner)
++                await wait_gateway_runtime(runner)
+         finally:
+             try:

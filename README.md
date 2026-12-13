@@ -4,12 +4,12 @@ Prepare a Linux host to answer operational questions in a private Mattermost
 channel through its own unprivileged Hermes agent. See the [objective](OBJECTIVE.md)
 and [technology policy](TECHNOLOGY.md).
 
-**Current scope** — `site.yml` provisions a dedicated system account and installs
-the native Hermes CLI. It writes a host persona, LiteLLM configuration and
-private inference key. It stages the bot token separately and leaves the
-gateway stopped. The role includes a [pinned adapter patch](tests/README.md).
-Activation still requires the [provider error checks](tests/profile.md) and
-separate approval.
+The role installs the native Hermes CLI, a private host profile and a
+root-managed systemd service. **The gateway stays disabled by default.**
+[Enabling the service](#gateway-service) requires a deployment review,
+including [provider error checks](tests/profile.md) and
+[Mattermost admission tests](tests/README.md). Live deployment needs separate
+approval.
 
 ## Try the example
 
@@ -69,10 +69,10 @@ with the following command.
 ansible-playbook -i "$HOME/hermes-private/hosts.yml" site.yml --limit atlas
 ```
 
-Check mode skips the unprivileged installation and profile tasks. Use a disposable VM
+Check mode skips installation, profile and service tasks. Use a disposable VM
 for a full installation test.
 
-Ansible uses root for OS packages and account provisioning. It checks existing
+Ansible uses root for OS packages, accounts and service management. It checks existing
 identities and paths before adopting them. The `hermes` account has a locked
 password, `/usr/sbin/nologin`, a private primary group, no supplementary groups
 and a `0700` home. The checks assume the usual Debian and Ubuntu system UID/GID
@@ -80,14 +80,14 @@ range below 1000. If a check fails, inspect the conflict before retrying. Do not
 remove existing user data to force a match.
 
 The unprivileged account fetches the selected tag and checks the commit,
-tracked files and installer digest before building the CLI. It applies a
-[reviewed patch](roles/hermes_sysops/files/mattermost.patch) to the
-Mattermost adapter as `hermes`. This is the only permitted change to tracked
-source. The role verifies SHA-256 digests of the upstream adapter, patch and
-result and accepts an already patched file on subsequent runs. The build uses
-the upstream installer’s Python bootstrap stage and the frozen core dependency
-set. A temporary profile and disabled lazy plugin installs keep the CLI check
-away from persistent memory. Only a verified release becomes `current`.
+tracked files and installer digest before building the CLI. As `hermes`, it applies two
+reviewed patches to the [Mattermost adapter](roles/hermes_sysops/files/mattermost.patch)
+and [gateway startup](roles/hermes_sysops/files/no-tcp.patch). For each, the
+role checks SHA-256 digests of the original, patch and result. It accepts
+already patched files and rejects changes to other tracked source files.
+The build uses the upstream installer’s Python bootstrap stage and the frozen
+core dependency set. A temporary profile and disabled lazy plugin installs
+keep the CLI check away from persistent memory. Only a verified release becomes `current`.
 
 | Path under `/var/lib/hermes` | Contents |
 | --- | --- |
@@ -95,11 +95,12 @@ away from persistent memory. Only a verified release becomes `current`.
 | `releases/<commit>/` | Git checkout, build tools and Python environment |
 | `current/.venv/bin/hermes` | Selected CLI, to be run only as `hermes` |
 
-To change versions, review the tag, commit, installer and all three adapter
-digests in the [role defaults](roles/hermes_sysops/defaults/main.yml).
+To change versions, review the tag, commit, installer and both sets of
+patch digests in the [role defaults](roles/hermes_sysops/defaults/main.yml).
 Check that the bootstrap still supplies the expected uv version. Compare the
-upstream admission logic with the patch and repeat the complete event matrix
-before deploying. Retire the patch only after verifying equivalent behavior.
+upstream logic with each patch. Repeat the admission matrix and the
+[service tests](tests/service.md), including TCP listener checks, before
+deploying. Retire a patch only after verifying equivalent behavior.
 Reapply the playbook with the reviewed pins. Prior releases are retained for
 explicit rollback. The agent can write its own files, so never invoke the
 installed CLI as root. Source checks do not attest to the entire virtual
@@ -173,6 +174,63 @@ include an explicit pre-activation check. Keep the gateway stopped until it
 passes, the full event matrix passes, and the deployed permissions, bot
 identities, channel privacy and LiteLLM error handling have been verified.
 
+## Gateway service
+
+`hermes-sysops.service` runs as `hermes:hermes` with no login, user service or
+lingering. Keep `hermes_sysops_gateway_enabled` at its default of `false` while
+staging. This stops and disables the unit and removes its startup policy on a
+successful apply. To stop immediately, use
+`sudo systemctl disable --now hermes-sysops.service` and disable it in inventory.
+A failed play can leave a previously running gateway active.
+
+After approval, set the switch to the YAML boolean `true` for reviewed hosts
+only. Supply `hermes_sysops_gateway_review` in private inventory with these fields.
+
+| Field | Required value |
+| --- | --- |
+| `evidence` | Nonempty reference to the operator’s private test record, without credentials |
+| `litellm_errors`, `proxy_errors`, `admission` | Each must be `passed` |
+| `litellm_url`, `model`, `mattermost_url`, `channel_id` | Exact deployment values |
+| `commit` | Full pinned Hermes commit |
+
+This records the operator’s assessment. Ansible checks the fields offline.
+Repeat the review when permissions, accounts, routing, proxies or software
+change. Never reuse lab evidence for a real deployment.
+
+Ansible writes a root-owned policy to `/etc/hermes-sysops/policy.json`.
+Before launch the unprivileged entry point checks the policy, both patched
+sources, hashes of all four managed files, effective provider and admission
+settings. The unit waits for the new gateway PID to report Mattermost connected.
+Confirm a real threaded reply independently. Managed changes trigger a single
+restart. The unit uses `SIGINT` for a planned stop because this release
+treats an unexpected `SIGTERM` as a crash. Inspect `systemctl status hermes-sysops` privately for failures.
+After correcting a fault, clear any start limit with
+`sudo systemctl reset-failed hermes-sysops` and reapply.
+
+### Runtime boundaries
+
+- The [unit](roles/hermes_sysops/files/hermes-sysops.service) drops all
+  capabilities and prevents new privileges. Its umask is `0077`. It limits
+  memory to 1 GiB, CPU to one core's worth and tasks to 128.
+- In the service, the release, unit, policy and four managed files are
+  read-only. The rest of the profile, including history, memory and skills,
+  remains writable, as do private temporary space and `/run/hermes-sysops`.
+  Home directories under `/home`, raw devices and privileged logs are
+  restricted. Kernel, package, disk usage, failed unit and socket summaries
+  worked on both test systems.
+- The service sets `HERMES_SYSOPS_NO_TCP=1` to skip the pinned release’s
+  private HTTP API, native client and dashboard. The Unix control socket
+  remains. `SocketBindDeny=any` alone did not prevent an ephemeral loopback
+  listener in testing. Startup also checks for any IPv4 or IPv6 TCP listener
+  owned by `hermes`, including loopback, before launch and during readiness.
+  These snapshots do not continuously police later shell activity.
+- Mattermost uses outbound HTTPS and WSS. Allow HTTPS to LiteLLM and the
+  required name resolution too. The role leaves host firewall and egress
+  policy unchanged. The local shell can still contact reachable destinations,
+  read both tokens and alter persistent state. Limits apply inside the unit.
+  Keep other processes off the account. Mattermost tools are configured for
+  terminal, memory and skills. The role installs no scheduled jobs.
+
 ## Test the role
 
 Use an isolated Python environment with Ansible Core, ansible-lint and PyYAML.
@@ -221,3 +279,6 @@ Reboot the guests from their VM consoles and repeat the test. No gateway
 should start. See [installation checks](tests/installation.md) for failure and
 state preservation cases. Run the [two-host profile tests](tests/profile.md)
 on fresh guests with synthetic inventory.
+
+For opt-in activation, negative tests and reboot verification, follow the
+[isolated gateway lab](tests/service.md) on the same disposable hosts.

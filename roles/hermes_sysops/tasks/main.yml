@@ -28,3 +28,8 @@
   when: not ansible_check_mode
   vars:
     hermes_sysops_profile: /var/lib/hermes/.hermes
+
+- name: Manage the root-owned gateway service
+  ansible.builtin.import_tasks: service.yml
+  become: true
+  when: not ansible_check_mode

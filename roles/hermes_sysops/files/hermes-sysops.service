@@ -1,0 +1,53 @@
+[Unit]
+Description=Hermes SysOps host observer
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=4
+
+[Service]
+Type=exec
+User=hermes
+Group=hermes
+WorkingDirectory=/var/lib/hermes
+Environment=HOME=/var/lib/hermes HERMES_HOME=/var/lib/hermes/.hermes
+Environment=HERMES_DISABLE_LAZY_INSTALLS=1 PYTHONDONTWRITEBYTECODE=1
+Environment=HERMES_KANBAN_DISPATCH_IN_GATEWAY=0 HERMES_SYSOPS_NO_TCP=1
+Environment=XDG_CACHE_HOME=/run/hermes-sysops
+RuntimeDirectory=hermes-sysops
+RuntimeDirectoryMode=0700
+ExecStart=/var/lib/hermes/current/.venv/bin/python -I /etc/hermes-sysops/gateway.py --start
+ExecStartPost=/usr/bin/python3 -I /etc/hermes-sysops/gateway.py --ready ${MAINPID}
+TimeoutStartSec=75s
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=15s
+# Hermes treats SIGINT as a planned stop and an unmarked SIGTERM as a crash.
+KillSignal=SIGINT
+TimeoutStopSec=90s
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/hermes/.hermes
+ReadOnlyPaths=/var/lib/hermes/.hermes/.env /var/lib/hermes/.hermes/mattermost.env
+ReadOnlyPaths=/var/lib/hermes/.hermes/config.yaml /var/lib/hermes/.hermes/SOUL.md
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SocketBindDeny=any
+MemoryMax=1G
+CPUQuota=100%
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

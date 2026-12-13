@@ -10,3 +10,13 @@ hermes_sysops_mattermost_patch:
   original: "3c91e2cdf5b4dade5dd04a4e52bbb38be0488776af28586478cdc5a77ca4d84e"
   patch: "2bfc74201b03b5583f682a12fad12379601cdd35ccacc37c3ec99074446db3b1"
   result: "598ed45c4fe56e7716e224b7737ae2c5e66bc5e448b47b639282fa0994b3342e"
+
+# The gateway is disabled by default. See tests/service.md before opting in.
+hermes_sysops_gateway_enabled: false
+hermes_sysops_gateway_review: {}
+
+# Independent, opt-in messaging-only runtime for the managed service.
+hermes_sysops_no_tcp_patch:
+  original: "f7e16509f087cf7080391daabdd30519cd2f5af44c9ace5a2ed3f7aadcd72d50"
+  patch: "651e04b78de8df3c85e4e9b98b0a46d8dd0667ad63a692bfdeacc8966a194b36"
+  result: "4987fdfadcae90f4820dc9bd600fe6c6cc926b0af317ec4a1937130c5f50d40d"

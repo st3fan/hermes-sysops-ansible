@@ -1,0 +1,20 @@
+---
+# Only for the loopback fixture on disposable guests. Never use for a live rollout.
+hermes_observers:
+  vars:
+    hermes_sysops_mattermost_url: https://127.0.0.1:18443
+    hermes_sysops_litellm_url: https://127.0.0.1:18443/v1
+    hermes_sysops_gateway_enabled: true
+    hermes_sysops_gateway_review:
+      evidence: disposable-loopback-fixture
+      litellm_errors: passed
+      proxy_errors: passed
+      admission: passed
+      litellm_url: https://127.0.0.1:18443/v1
+      model: example-model
+      commit: "0d1146454c1f98757ec420f14ab480c29dc8367e"
+      mattermost_url: https://127.0.0.1:18443
+      channel_id: exampleprivatechannel
+  hosts:
+    atlas:
+    boreal:

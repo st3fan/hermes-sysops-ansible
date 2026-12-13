@@ -1,6 +1,8 @@
 ---
 - name: Install without activating the gateway
   ansible.builtin.import_playbook: ../site.yml
+  vars:
+    hermes_sysops_gateway_enabled: false
 
 - name: Verify native installations on disposable hosts
   hosts: hermes_observers
@@ -47,6 +49,14 @@
         hermes_permissions.rc != 0 or
         hermes_permissions.stdout != 'hermes:hermes:' ~
         ((item in ['.', 'memories', 'skills']) | ternary('700:directory', '600:regular file'))
+
+    - name: Require a disabled gateway with no startup policy
+      ansible.builtin.shell: |
+        set -eu
+        test "$(systemctl show -p UnitFileState --value hermes-sysops)" = disabled
+        test "$(systemctl show -p ActiveState --value hermes-sysops)" = inactive
+        test ! -e /etc/hermes-sysops/policy.json
+      changed_when: false
 
     - name: Expect no running gateway or background plugin installer
       ansible.builtin.command:

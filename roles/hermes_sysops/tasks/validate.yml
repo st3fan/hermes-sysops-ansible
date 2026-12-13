@@ -95,3 +95,33 @@
     - name: Report credential reuse
       ansible.builtin.fail:
         msg: Each selected bot token and LiteLLM key must be unique.
+
+- name: Require an explicit boolean gateway switch
+  ansible.builtin.assert:
+    that: hermes_sysops_gateway_enabled is boolean
+    quiet: true
+    fail_msg: Use a YAML boolean to enable or disable the gateway.
+
+- name: Require reviewed evidence for this route before enabling the service
+  when: hermes_sysops_gateway_enabled
+  block:
+    - name: Check the private review against the selected deployment
+      ansible.builtin.assert:
+        that:
+          - hermes_sysops_gateway_review is mapping
+          - hermes_sysops_gateway_review.evidence is string
+          - hermes_sysops_gateway_review.evidence | trim | length > 0
+          - hermes_sysops_gateway_review.litellm_errors == 'passed'
+          - hermes_sysops_gateway_review.proxy_errors == 'passed'
+          - hermes_sysops_gateway_review.litellm_url == hermes_sysops_litellm_url
+          - hermes_sysops_gateway_review.model == hermes_sysops_model
+          - hermes_sysops_gateway_review.commit == hermes_sysops_release.commit
+          - hermes_sysops_gateway_review.mattermost_url == hermes_sysops_mattermost_url
+          - hermes_sysops_gateway_review.channel_id == hermes_sysops_channel_id
+          - hermes_sysops_gateway_review.admission == 'passed'
+        quiet: true
+      no_log: true
+  rescue:
+    - name: Refuse activation without a matching deployment review
+      ansible.builtin.fail:
+        msg: Gateway activation requires passed LiteLLM, proxy and Mattermost checks for this route and release.

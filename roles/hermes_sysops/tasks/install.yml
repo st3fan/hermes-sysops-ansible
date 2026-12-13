@@ -42,9 +42,18 @@
   register: hermes_sysops_head
   changed_when: false
 
-- name: Reject changes outside the independently verified Mattermost adapter
+- name: Reject changes outside the two independently verified source files
   ansible.builtin.command:
-    argv: [git, diff, --exit-code, --stat, HEAD, --, ".", ":(exclude)plugins/platforms/mattermost/adapter.py"]
+    argv:
+      - git
+      - diff
+      - --exit-code
+      - --stat
+      - HEAD
+      - "--"
+      - "."
+      - ":(exclude)plugins/platforms/mattermost/adapter.py"
+      - ":(exclude)gateway/run_bootstrap.py"
     chdir: "{{ hermes_sysops_release_dir }}"
   changed_when: false
 
@@ -64,7 +73,18 @@
     quiet: true
 
 - name: Verify and apply the reviewed Mattermost admission patch
-  ansible.builtin.import_tasks: mattermost_patch.yml
+  ansible.builtin.import_tasks: patch.yml
+  vars:
+    hermes_sysops_patch_target: plugins/platforms/mattermost/adapter.py
+    hermes_sysops_patch_file: mattermost.patch
+    hermes_sysops_patch_hashes: "{{ hermes_sysops_mattermost_patch }}"
+
+- name: Verify and apply the separate messaging-only gateway patch
+  ansible.builtin.import_tasks: patch.yml
+  vars:
+    hermes_sysops_patch_target: gateway/run_bootstrap.py
+    hermes_sysops_patch_file: no-tcp.patch
+    hermes_sysops_patch_hashes: "{{ hermes_sysops_no_tcp_patch }}"
 
 - name: Bootstrap the pinned uv toolchain and Python without installing services
   ansible.builtin.command:
