@@ -7,8 +7,9 @@ and [technology policy](TECHNOLOGY.md).
 **Current scope** — `site.yml` provisions a dedicated system account and installs
 the native Hermes CLI. It writes a host persona, LiteLLM configuration and
 private inference key. It stages the bot token separately and leaves the
-gateway stopped. Keep activation blocked pending the [mention check](tests/README.md)
-and [provider error checks](tests/profile.md).
+gateway stopped. The role includes a [pinned adapter patch](tests/README.md).
+Activation still requires the [provider error checks](tests/profile.md) and
+separate approval.
 
 ## Try the example
 
@@ -79,7 +80,11 @@ range below 1000. If a check fails, inspect the conflict before retrying. Do not
 remove existing user data to force a match.
 
 The unprivileged account fetches the selected tag and checks the commit,
-tracked files and installer digest before building the CLI. The build uses
+tracked files and installer digest before building the CLI. It applies a
+[reviewed patch](roles/hermes_sysops/files/mattermost.patch) to the
+Mattermost adapter as `hermes`. This is the only permitted change to tracked
+source. The role verifies SHA-256 digests of the upstream adapter, patch and
+result and accepts an already patched file on subsequent runs. The build uses
 the upstream installer’s Python bootstrap stage and the frozen core dependency
 set. A temporary profile and disabled lazy plugin installs keep the CLI check
 away from persistent memory. Only a verified release becomes `current`.
@@ -90,9 +95,11 @@ away from persistent memory. Only a verified release becomes `current`.
 | `releases/<commit>/` | Git checkout, build tools and Python environment |
 | `current/.venv/bin/hermes` | Selected CLI, to be run only as `hermes` |
 
-To change versions, review the tag, full commit and installer SHA-256 together
-in the [role defaults](roles/hermes_sysops/defaults/main.yml). Check that the
-bootstrap still supplies the expected uv version and repeat the admission tests.
+To change versions, review the tag, commit, installer and all three adapter
+digests in the [role defaults](roles/hermes_sysops/defaults/main.yml).
+Check that the bootstrap still supplies the expected uv version. Compare the
+upstream admission logic with the patch and repeat the complete event matrix
+before deploying. Retire the patch only after verifying equivalent behavior.
 Reapply the playbook with the reviewed pins. Prior releases are retained for
 explicit rollback. The agent can write its own files, so never invoke the
 installed CLI as root. Source checks do not attest to the entire virtual
@@ -141,6 +148,20 @@ Use one private channel ID, explicit human user IDs and a distinct bot for
 each host. The role renders group-only authorization, disabled DMs, mandatory
 mentions, no bot admission and threaded replies. It omits the home channel
 because a rejected DM can otherwise trigger a warning post there.
+
+The patched adapter accepts only private channel events with the configured
+ID. Its authenticated username must match the inventory identity. Address it
+as `@atlas status` or `Hi @atlas, status`. The name is case insensitive.
+Start the mention at the beginning of the message or after whitespace.
+Follow it with whitespace, the end of the message or one of `, : ! ? ;`.
+A period, hyphen or underscore can be part of a longer username. An ID,
+email address or partial name cannot activate the bot.
+
+An otherwise eligible mention requires one Mattermost user lookup. The
+adapter drops the post before attachment downloads or dispatch if the
+sender ID is outside the explicit human list, the lookup fails, the
+returned ID differs or the account is marked as a bot. Confirm the bot
+can read these account records during the isolated integration test.
 
 The offline check loads the rendered settings as `hermes` and rejects
 competing authorization, unexpected configuration and existing Mattermost

@@ -56,7 +56,6 @@
           - /var/lib/hermes/current/.venv/bin/python
           - -I
           - "-"
-          - stage
           - "{{ hermes_sysops_identity }}"
           - "{{ hermes_sysops_channel_id }}"
           - "{{ hermes_sysops_human_ids | join(',') }}"

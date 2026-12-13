@@ -1,0 +1,56 @@
+--- a/plugins/platforms/mattermost/adapter.py
++++ b/plugins/platforms/mattermost/adapter.py
+@@ -549,24 +549,13 @@
+
+     def _apply_channel_gating(self, channel_id: str, message_text: str) -> Optional[str]:
+-        """Mention-gate a non-DM post; return the cleaned text, or None to ignore it. allowed_channels is a
+-        whitelist checked first (@mentions elsewhere are ignored); require_mention (default true) is
+-        bypassed in free_response_channels."""
+-        allowed_channels = _channel_id_set(_extra_or_secret(self.config.extra, "allowed_channels", "MATTERMOST_ALLOWED_CHANNELS", blank_is_unset=False))
+-        if allowed_channels and channel_id not in allowed_channels:
+-            logger.debug("Mattermost: ignoring message in non-allowed channel: %s", channel_id)
++        """SysOps: require the configured private channel and the authenticated bot's exact username."""
++        expected = self.config.extra.get("sysops_username")
++        if (not expected or not channel_id or self.config.extra.get("allowed_channels") != [channel_id]
++                or self._bot_username.lower() != expected.lower()):
+             return None
+-        require_mention = str(_extra_or_secret(self.config.extra, "require_mention", "MATTERMOST_REQUIRE_MENTION", "true", blank_is_unset=False)
+-                              ).lower() not in {"false", "0", "no"}
+-        free_channels = _channel_id_set(
+-            _extra_or_secret(self.config.extra, "free_response_channels", "MATTERMOST_FREE_RESPONSE_CHANNELS", blank_is_unset=False))
+-        mention_patterns = [f"@{self._bot_username}", f"@{self._bot_user_id}"]
+-        has_mention = any(pattern.lower() in message_text.lower() for pattern in mention_patterns)
+-        if require_mention and channel_id not in free_channels and not has_mention:
+-            logger.debug("Mattermost: skipping non-DM message without @mention (channel=%s)", channel_id)
+-            return None
+-        if has_mention:  # strip the @mention so the agent sees clean input
+-            for pattern in mention_patterns:
+-                message_text = re.sub(re.escape(pattern), "", message_text, flags=re.IGNORECASE).strip()
+-        return message_text
++        # Conservative delimiters prevent matching email addresses and longer names (including . - _).
++        pattern = r"(?<!\S)(?ai:@" + re.escape(expected) + r")(?=$|[\s,:!?;])"
++        cleaned, matches = re.subn(pattern, "", message_text)
++        return cleaned.strip() if matches else None
+
+     async def _download_attachments(self, file_ids: list[str]) -> tuple[list[str], list[str]]:
+@@ -619,8 +608,16 @@
+         channel_id, is_dm = post.get("channel_id", ""), data.get("channel_type", "O") == "D"
+         message_text = post.get("message", "")
+-        if not is_dm:  # DMs need no gating; channels are mention-gated.
+-            message_text = self._apply_channel_gating(channel_id, message_text)
+-            if message_text is None:
+-                return
++        # Refuse DMs, public channels and missing channel types before any attachment or gateway work.
++        if data.get("channel_type") != "P":
++            return
++        message_text = self._apply_channel_gating(channel_id, message_text)
++        humans = self.config.extra.get("group_allow_from")
++        if message_text is None or not isinstance(humans, list) or not sender_id or sender_id not in humans:
++            return
++        # A previously approved human ID can become a bot. Verify the current account before dispatch.
++        sender = await self._api_get(f"users/{_quote(sender_id, safe='')}")
++        if (not isinstance(sender, dict) or sender.get("id") != sender_id
++                or sender.get("is_bot", False) is not False):
++            return
+         # Thread support: replies use root_id; in thread mode a top-level channel post is itself a valid root.
+         thread_id = post.get("root_id") or None

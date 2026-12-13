@@ -37,8 +37,7 @@ def check():
             "MATTERMOST_ALLOW_BOTS",
         }
     )
-    phase, bot, channel, humans, url = sys.argv[1:]
-    require(phase in ("stage", "verify"))
+    bot, channel, humans, url = sys.argv[1:]
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", bot))
     require(re.fullmatch(r"[a-z0-9]+", channel))
     require(re.fullmatch(r"[a-z0-9]+(,[a-z0-9]+)*", humans))
@@ -60,6 +59,7 @@ def check():
         config.extra
         == {
             "url": url,
+            "sysops_username": bot,
             "group_allow_from": humans.split(","),
             "dm_policy": "disabled",
             "require_mention": True,
@@ -82,17 +82,16 @@ def check():
         )
     )
 
-    if phase == "verify":
-        from plugins.platforms.mattermost.adapter import MattermostAdapter
+    from plugins.platforms.mattermost.adapter import MattermostAdapter
 
-        adapter = MattermostAdapter(config)
-        adapter._bot_username, adapter._bot_user_id = bot, "fixture-id"
-        gate = adapter._apply_channel_gating
-        require(gate(channel, f"@{bot} status") == "status")
-        require(gate(channel, "status") is None)
-        require(gate("other-" + channel, f"@{bot} status") is None)
-        for suffix in ("-two", "_two", ".two", "2"):
-            require(gate(channel, f"@{bot}{suffix} status") is None)
+    adapter = MattermostAdapter(config)
+    adapter._bot_username, adapter._bot_user_id = bot, "fixture-id"
+    gate = adapter._apply_channel_gating
+    require(gate(channel, f"@{bot} status") == "status")
+    require(gate(channel, "status") is None)
+    require(gate("other-" + channel, f"@{bot} status") is None)
+    for suffix in ("-two", "_two", ".two", "2"):
+        require(gate(channel, f"@{bot}{suffix} status") is None)
 
 
 if __name__ == "__main__":

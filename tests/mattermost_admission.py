@@ -44,6 +44,9 @@ async def probe(mode):
         assert adapter._base_url == "https://chat.example.invalid"
         assert adapter._token == f"synthetic-{bot}-token"
         assert adapter._reply_mode == "thread"
+        adapter._bot_username = "different"
+        assert adapter._apply_channel_gating(channel_id, "@different status") is None
+        adapter._bot_username = bot
     adapter.gateway_runner = runner
     runner.adapters = {Platform.MATTERMOST: adapter}
     authority = await initialize_session_authority(
@@ -81,7 +84,12 @@ async def probe(mode):
             return {"id": "thread-mention", "root_id": "mention"}
         if route.startswith("users/"):
             uid = route.split("/")[1]
-            return {"id": uid, "is_bot": uid == "peer"}
+            if name == "user-unavailable":
+                return {}
+            return {
+                "id": uid,
+                "is_bot": uid == "peer" or name in ("bot-allowed", "file-bot"),
+            }
         return {}
 
     adapter._api_get = get
@@ -112,7 +120,27 @@ async def probe(mode):
         cases.extend(
             [
                 ("thread-mention", human, "P", channel_id, mention, 1),
+                ("bot-allowed", human, "P", channel_id, mention, 0),
+                ("file-bot", human, "P", channel_id, mention, 0),
+                ("user-unavailable", human, "P", channel_id, mention, 0),
                 ("group-dm", human, "G", "groupprivate", mention, 0),
+                ("public", human, "O", channel_id, mention, 0),
+                ("no-type", human, "", channel_id, mention, 0),
+                ("dm-same-id", human, "D", channel_id, mention, 0),
+                ("embedded", human, "P", channel_id, f"mail@{bot} status", 0),
+                ("other-id", human, "P", channel_id, f"@{bot}-id status", 0),
+                ("dot", human, "P", channel_id, f"@{bot}.two status", 0),
+                ("underscore", human, "P", channel_id, f"@{bot}_two status", 0),
+                ("digit", human, "P", channel_id, f"@{bot}2 status", 0),
+                ("file-prefix", human, "P", channel_id, f"@{bot}-two status", 0),
+                (
+                    "punctuation",
+                    human,
+                    "P",
+                    channel_id,
+                    f"Hi @{bot.upper()}, status",
+                    1,
+                ),
                 ("file-unknown", "stranger", "P", channel_id, mention, 0),
                 ("file-plain", human, "P", channel_id, "status", 0),
                 ("file-other", human, "P", "other", mention, 0),
@@ -135,7 +163,7 @@ async def probe(mode):
                 "message": text,
                 "channel_id": channel,
             }
-            if name == "bot":
+            if name in ("bot", "bot-allowed"):
                 message["props"] = {"from_bot": "true"}
             if name.startswith("file-"):
                 message["file_ids"] = ["synthetic-file"]
@@ -170,9 +198,13 @@ async def probe(mode):
                 and adapter._download_attachments.await_count != expected
             ):
                 raise AssertionError((name, "unexpected attachment access"))
-            if name in ("mention", "thread-mention") and (
-                posts[0].get("root_id") != "mention"
-                or posts[0].get("channel_id") != channel_id
+            if (
+                expected
+                and kind == "P"
+                and (
+                    posts[0].get("root_id") != (message.get("root_id") or name)
+                    or posts[0].get("channel_id") != channel_id
+                )
             ):
                 raise AssertionError("missing thread root")
         if not rendered:

@@ -1,5 +1,12 @@
 # Mattermost admission probe
 
+The [role patch](../roles/hermes_sysops/files/mattermost.patch) restricts
+the adapter to the intended private channel and exact bot mentions before
+dispatch. Use the [staged inventory tests](#test-the-staged-inventory) to
+test the installed build. The following comparison uses stock Hermes.
+
+## Stock behavior
+
 [Hermes v1.0.3](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.3) can keep an authorized channel user out of DMs with a group-only grant. **Keep deployment blocked.** The same build treats a longer username beginning with the bot's name as an explicit mention. A passing probe reproduces both behaviors.
 
 ## Reproduce
@@ -53,11 +60,14 @@ mattermost:
 
 Before activation, check the effective configuration, including inherited environment, `.env` and existing pairing state. Reject broader platform or gateway grants, allow-all flags, wildcards, DM grants, free-response channels and missing IDs. Never silently discard pairing data. The group key is a [shared loader setting](https://github.com/NousResearch/hermes-agent/blob/0d1146454c1f98757ec420f14ab480c29dc8367e/gateway/config_loader.py#L219-L232). Retest this behavior on every pin change.
 
-## Remaining decision
+## Why the role patches this adapter
 
-The [mention check](https://github.com/NousResearch/hermes-agent/blob/0d1146454c1f98757ec420f14ab480c29dc8367e/plugins/platforms/mattermost/adapter.py#L550-L570) uses substring matching. In the fixture, `@resident-two` wakes `@resident`. Require a regression test with zero calls for this case before activation. Prefer a verified upstream fix. Choosing distinct bot names reduces accidental overlaps but cannot guarantee exact mentions.
+The [mention check](https://github.com/NousResearch/hermes-agent/blob/0d1146454c1f98757ec420f14ab480c29dc8367e/plugins/platforms/mattermost/adapter.py#L550-L570) uses substring matching. In the fixture, `@resident-two` wakes `@resident`. Require a regression test with zero calls for this case before activation. Prefer a verified upstream fix when available. Choosing distinct bot names reduces accidental overlaps but cannot guarantee exact mentions.
 
-A server-side policy would require administrative control and separate end-to-end evidence. A filtering service would add another credential holder and operational dependency. A custom [pre-dispatch hook](https://github.com/NousResearch/hermes-agent/blob/0d1146454c1f98757ec420f14ab480c29dc8367e/gateway/run_inbound_hooks.py#L127-L160) can skip a turn, but exceptions allow processing to continue. Do not use it as the sole enforcement mechanism. Seek approval before adding a service or maintaining a patched build.
+A server-side policy would require administrative control and separate end-to-end evidence. A filtering service would add another credential holder and operational dependency. A custom [pre-dispatch hook](https://github.com/NousResearch/hermes-agent/blob/0d1146454c1f98757ec420f14ab480c29dc8367e/gateway/run_inbound_hooks.py#L127-L160) can skip a turn, but exceptions allow processing to continue. Do not use it as the sole enforcement mechanism. The approved patch checks the channel type before dispatch and matches the
+configured bot username with conservative delimiters. It also checks the
+username returned by Mattermost against inventory. It grants no access on its
+own. Keep the group-only allowlist and DM denial in place.
 
 ## Native installation
 
@@ -79,7 +89,7 @@ temporary profile. Run both independently even when the first fails.
 verify_policy() {
     ssh "$1" "sudo -Hu hermes sh -ec 'cd /var/lib/hermes &&
       export HERMES_HOME=/var/lib/hermes/.hermes HERMES_DISABLE_LAZY_INSTALLS=1 &&
-      exec current/.venv/bin/python -I - verify $2 exampleprivatechannel \
+      exec current/.venv/bin/python -I - $2 exampleprivatechannel \
       exampleoperator https://chat.example.invalid'" \
       < roles/hermes_sysops/files/check_mattermost.py
 }
@@ -96,21 +106,37 @@ verify_events observer@ubuntu-lab boreal
 
 The staged tests simulate an outbound WebSocket, verify the authentication
 challenge and inject synthetic events. HTTP calls, model turns and tools
-are test doubles. Both a top-level mention and a mentioned thread reply must
-produce one turn and one post in the correct thread. The other events must
+are test doubles. A top-level mention, a mention inside a thread and a mixed-case mention
+with punctuation must each produce one turn and one post in the correct thread. The other events must
 produce zero calls and posts. Rejected files must cause zero downloads.
 The original four modes above characterize the unmodified source. The
 inventory modes **require** the longer username to be rejected.
 
-The role runs the checker in `stage` mode. It verifies the strict effective
-policy without authorizing startup. The `verify` mode additionally checks
-exact mentions. Do not enable the gateway if either check fails. Repeat
-against the same effective environment before startup and after upgrades.
+The role runs the checker against the effective profile and adapter after
+rendering. It checks exact mention matching without connecting. Repeat both
+checks before enabling the service and on every pin change. A failure blocks
+activation. The username in this test simulates the authenticated account.
+The adapter looks up each eligible sender via the existing Mattermost API.
+Test an allowlisted ID returned as a bot with and without a bot hint, and
+a missing lookup result. All must fail before downloads or dispatch.
+Live account ownership and channel privacy still require separate evidence.
 
 For negative tests on disposable profiles, repeat the verifier with
 `MATTERMOST_ALLOWED_USERS`, `GATEWAY_ALLOWED_USERS`, either allow-all flag or
-`MATTERMOST_FREE_RESPONSE_CHANNELS` set. Each must fail in stage mode too.
+`MATTERMOST_FREE_RESPONSE_CHANNELS` set. Each must fail.
 Repeat with a fixture `mattermost-approved.json` in each of `pairing/` and
 `platforms/pairing/`. Provisioning must stop and preserve each file. The
 gateway does not need a home channel for event replies. Setting one caused
 a warning post on a rejected DM in this test.
+
+
+## Patch integrity
+
+The adapter must match either the original or patched digest. All other
+tracked files must match the upstream commit. On a disposable guest, append
+a harmless comment to the adapter and reapply. Expect refusal before any
+upstream code runs. Restore the reviewed file and repeat with a copy of
+`hermes_sysops_mattermost_patch` in a temporary variables file, changing
+one digit of the patch digest. This also must fail. Do not regenerate
+hashes to make an unexpected change pass. Inspect the diff and repeat the
+stock and patched tests before reviewing a new pin.

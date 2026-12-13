@@ -4,3 +4,9 @@ hermes_sysops_release:
   tag: v1.0.3
   commit: "0d1146454c1f98757ec420f14ab480c29dc8367e"
   installer_sha256: "834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39"
+
+# Review all three hashes together with the pinned source on every upgrade.
+hermes_sysops_mattermost_patch:
+  original: "3c91e2cdf5b4dade5dd04a4e52bbb38be0488776af28586478cdc5a77ca4d84e"
+  patch: "2bfc74201b03b5583f682a12fad12379601cdd35ccacc37c3ec99074446db3b1"
+  result: "598ed45c4fe56e7716e224b7737ae2c5e66bc5e448b47b639282fa0994b3342e"
