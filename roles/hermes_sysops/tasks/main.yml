@@ -1,0 +1,4 @@
+---
+- name: Validate observer inventory before provisioning
+  ansible.builtin.import_tasks: validate.yml
+  tags: [always, hermes_sysops_validate]

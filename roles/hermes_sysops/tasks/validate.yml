@@ -1,0 +1,78 @@
+---
+- name: Require a bot identity and a model
+  ansible.builtin.assert:
+    that:
+      - hermes_sysops_identity | default(none) is string
+      - hermes_sysops_identity is match('^[a-zA-Z0-9][a-zA-Z0-9._-]*\Z')
+      - hermes_sysops_model | default(none) is string
+      - hermes_sysops_model is match('^\S+\Z')
+    quiet: true
+    fail_msg: Provide a bot identity without @ and a nonempty model name.
+
+- name: Require HTTPS service URLs without embedded credentials
+  ansible.builtin.assert:
+    that:
+      - hermes_sysops_mattermost_url | default(none) is string
+      - hermes_sysops_mattermost_url is match('^https://[^/@?#\s]+(/[^?#\s]*)?\Z')
+      - hermes_sysops_litellm_url | default(none) is string
+      - hermes_sysops_litellm_url is match('^https://[^/@?#\s]+(/[^?#\s]*)?\Z')
+    quiet: true
+    fail_msg: Provide HTTPS Mattermost and LiteLLM URLs without credentials or query strings.
+
+- name: Require one channel ID and an explicit list of human IDs
+  ansible.builtin.assert:
+    that:
+      - hermes_sysops_channel_id | default(none) is string
+      - hermes_sysops_channel_id is match('^[a-z0-9]+\Z')
+      - hermes_sysops_human_ids | default(none) is sequence
+      - hermes_sysops_human_ids is not string
+      - hermes_sysops_human_ids is not mapping
+      - hermes_sysops_human_ids | length > 0
+      - hermes_sysops_human_ids | reject('string') | list | length == 0
+      - hermes_sysops_human_ids | reject('match', '^[a-z0-9]+\Z') | list | length == 0
+    quiet: true
+    fail_msg: Set one Mattermost channel ID and a nonempty list of human user IDs without wildcards.
+
+- name: Check both private credentials without logging values or template errors
+  block:
+    - name: Validate credential references
+      ansible.builtin.assert:
+        that:
+          - hermes_sysops_bot_token | default(none) is string
+          - hermes_sysops_bot_token is match('^\S+\Z')
+          - hermes_sysops_litellm_key | default(none) is string
+          - hermes_sysops_litellm_key is match('^\S+\Z')
+        quiet: true
+      no_log: true
+  rescue:
+    - name: Report incomplete credentials
+      ansible.builtin.fail:
+        msg: Provide a nonempty bot token and LiteLLM key without whitespace for this host.
+
+# Use the full play selection, including --limit, rather than the entire inventory.
+- name: Require distinct bot identities
+  ansible.builtin.assert:
+    that:
+      - >-
+        ansible_play_hosts_all | map('extract', hostvars, 'hermes_sysops_identity')
+        | unique | length == ansible_play_hosts_all | length
+    quiet: true
+    fail_msg: Bot identities must be unique across selected hosts.
+  when: inventory_hostname == ansible_play_hosts_all | first
+
+- name: Check for shared secrets
+  when: inventory_hostname == ansible_play_hosts_all | first
+  block:
+    - name: Compare credentials case sensitively
+      ansible.builtin.assert:
+        that:
+          - >-
+            (ansible_play_hosts_all | map('extract', hostvars, 'hermes_sysops_bot_token') | list
+            + ansible_play_hosts_all | map('extract', hostvars, 'hermes_sysops_litellm_key') | list)
+            | unique(case_sensitive=true) | length == 2 * (ansible_play_hosts_all | length)
+        quiet: true
+      no_log: true
+  rescue:
+    - name: Report credential reuse
+      ansible.builtin.fail:
+        msg: Each selected bot token and LiteLLM key must be unique.

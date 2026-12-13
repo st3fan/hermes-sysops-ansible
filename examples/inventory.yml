@@ -1,0 +1,27 @@
+---
+hermes_observers:
+  vars:
+    hermes_sysops_mattermost_url: https://chat.example.invalid
+    hermes_sysops_channel_id: exampleprivatechannel
+    hermes_sysops_human_ids:
+      - exampleoperator
+    hermes_sysops_litellm_url: https://models.example.invalid/v1
+    hermes_sysops_model: example-model
+    hermes_sysops_bot_token: "{{ vault_bot_token }}"
+    hermes_sysops_litellm_key: "{{ vault_litellm_key }}"
+  hosts:
+    atlas:
+      ansible_host: atlas.example.invalid
+      hermes_sysops_identity: atlas
+      vault_bot_token: synthetic-atlas-token
+      vault_litellm_key: synthetic-atlas-key
+    boreal:
+      ansible_host: boreal.example.invalid
+      hermes_sysops_identity: boreal
+      vault_bot_token: synthetic-boreal-token
+      vault_litellm_key: synthetic-boreal-key
+    cirrus:
+      ansible_host: cirrus.example.invalid
+      hermes_sysops_identity: cirrus
+      vault_bot_token: synthetic-cirrus-token
+      vault_litellm_key: synthetic-cirrus-key
