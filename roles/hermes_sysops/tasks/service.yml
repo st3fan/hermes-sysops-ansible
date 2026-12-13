@@ -1,0 +1,60 @@
+---
+- name: Protect gateway policy outside the service account home
+  ansible.builtin.file:
+    path: /etc/hermes-sysops
+    state: directory
+    owner: root
+    group: hermes
+    mode: "0750"
+
+- name: Install the unprivileged gateway entry point
+  ansible.builtin.copy:
+    src: check_mattermost.py
+    dest: /etc/hermes-sysops/gateway.py
+    owner: root
+    group: hermes
+    mode: "0640"
+  notify: Restart the approved SysOps gateway
+
+- name: Install the system unit
+  ansible.builtin.copy:
+    src: hermes-sysops.service
+    dest: /etc/systemd/system/hermes-sysops.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload SysOps unit definitions
+    - Restart the approved SysOps gateway
+
+- name: Verify the unit before activation
+  ansible.builtin.command:
+    argv: [systemd-analyze, verify, /etc/systemd/system/hermes-sysops.service]
+  changed_when: false
+
+- name: Withdraw the startup policy when disabled
+  ansible.builtin.file:
+    path: /etc/hermes-sysops/policy.json
+    state: absent
+  when: not hermes_sysops_gateway_enabled
+
+- name: Bind startup approval to the reviewed route and exact rendered profile
+  ansible.builtin.template:
+    src: policy.json.j2
+    dest: /etc/hermes-sysops/policy.json
+    owner: root
+    group: hermes
+    mode: "0640"
+  when: hermes_sysops_gateway_enabled
+  no_log: true
+  diff: false
+  notify: Restart the approved SysOps gateway
+
+- name: Apply pending unit updates before setting boot state
+  ansible.builtin.meta: flush_handlers
+
+- name: Set gateway boot and runtime state
+  ansible.builtin.systemd_service:
+    name: hermes-sysops.service
+    enabled: "{{ hermes_sysops_gateway_enabled }}"
+    state: "{{ hermes_sysops_gateway_enabled | ternary('started', 'stopped') }}"

@@ -1,0 +1,12 @@
+{
+  "review": {{ hermes_sysops_gateway_review | to_json }},
+  "adapter": {{ hermes_sysops_mattermost_patch.result | to_json }},
+  "bootstrap": {{ hermes_sysops_no_tcp_patch.result | to_json }},
+  "identity": {{ hermes_sysops_identity | to_json }},
+  "humans": {{ hermes_sysops_human_ids | to_json }},
+  "files": {
+{% for name in ['.env', 'mattermost.env', 'config.yaml', 'SOUL.md'] %}
+    "{{ name }}": "{{ lookup('ansible.builtin.template', name ~ '.j2') | hash('sha256') }}"{{ ',' if not loop.last else '' }}
+{% endfor %}
+  }
+}

@@ -45,6 +45,7 @@
     mode: "0600"
     follow: false
   loop: [SOUL.md, config.yaml, .env, mattermost.env]
+  notify: Restart the approved SysOps gateway
   no_log: true
   diff: false
 
