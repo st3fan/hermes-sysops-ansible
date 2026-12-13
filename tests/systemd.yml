@@ -33,6 +33,21 @@
           - hermes_commit.stdout == hermes_sysops_release.commit
         success_msg: "{{ ansible_facts.distribution }} has the selected Hermes revision"
 
+    - name: Verify private profile ownership and modes without reading credentials
+      ansible.builtin.command:
+        argv: [stat, -c, "%U:%G:%a:%F", "--", "/var/lib/hermes/.hermes/{{ item }}"]
+      become: true
+      become_user: hermes
+      environment:
+        LC_ALL: C
+      loop: [., memories, skills, SOUL.md, config.yaml, .env]
+      register: hermes_permissions
+      changed_when: false
+      failed_when: >-
+        hermes_permissions.rc != 0 or
+        hermes_permissions.stdout != 'hermes:hermes:' ~
+        ((item in ['.', 'memories', 'skills']) | ternary('700:directory', '600:regular file'))
+
     - name: Expect no running gateway or background plugin installer
       ansible.builtin.command:
         argv: [pgrep, -u, hermes, -f, 'hermes.*(gateway|default_plugins)']

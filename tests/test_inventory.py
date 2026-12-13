@@ -83,6 +83,8 @@ class InventoryTests(unittest.TestCase):
             ("mattermost_url", "http://chat.example.invalid", "HTTPS"),
             ("litellm_url", "https://user:synthetic-key@example.invalid", "HTTPS"),
             ("model", "  ", "model name"),
+            ("model", "${SYSOPS_LITELLM_API_KEY}", "model name"),
+            ("litellm_url", "https://example.invalid/${HOME}", "HTTPS"),
         ]:
             with self.subTest(key=key, value=value):
                 self.play(shared={"hermes_sysops_" + key: value}, error=message)
@@ -94,6 +96,8 @@ class InventoryTests(unittest.TestCase):
             ("vault_bot_token", "", "nonempty bot token"),
             ("vault_bot_token", None, "nonempty bot token"),
             ("vault_litellm_key", " ", "nonempty bot token"),
+            ("vault_litellm_key", "synthetic-$HOME", "dotenv-safe"),
+            ("vault_litellm_key", "synthetic-key\nEXTRA=bad", "dotenv-safe"),
             ("vault_bot_token", "synthetic-atlas-token", "must be unique"),
             ("vault_litellm_key", "synthetic-atlas-key", "must be unique"),
             ("vault_litellm_key", "synthetic-boreal-token", "must be unique"),

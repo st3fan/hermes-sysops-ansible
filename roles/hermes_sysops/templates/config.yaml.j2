@@ -1,0 +1,18 @@
+# Managed by hermes_sysops
+providers:
+  sysops:
+    api: {{ hermes_sysops_litellm_url | to_json }}
+    key_env: SYSOPS_LITELLM_API_KEY
+    transport: chat_completions
+    discover_models: false
+model:
+  provider: custom:sysops
+  default: {{ hermes_sysops_model | to_json }}
+terminal:
+  backend: local
+memory:
+  memory_enabled: true
+  user_profile_enabled: false
+auxiliary:
+  background_review:
+    enabled: false
