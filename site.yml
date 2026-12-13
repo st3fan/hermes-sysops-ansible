@@ -1,0 +1,8 @@
+---
+- name: Prepare host-local Hermes observers
+  hosts: hermes_observers
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  roles:
+    - hermes_sysops

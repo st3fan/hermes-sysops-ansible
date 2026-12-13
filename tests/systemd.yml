@@ -1,0 +1,18 @@
+---
+- name: Validate the inventory
+  ansible.builtin.import_playbook: ../site.yml
+
+- name: Check disposable targets over SSH
+  hosts: hermes_observers
+  gather_facts: false
+  tasks:
+    - name: Read distribution and service manager
+      ansible.builtin.setup:
+        gather_subset: ["!all", "!min", distribution, service_mgr]
+
+    - name: Verify a supported systemd host
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution in ['Debian', 'Ubuntu']
+          - ansible_facts.service_mgr == 'systemd'
+        success_msg: "{{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }} with systemd"
