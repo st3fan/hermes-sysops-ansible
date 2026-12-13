@@ -3,7 +3,9 @@
 The [role patch](../roles/hermes_sysops/files/mattermost.patch) restricts
 the adapter to the intended private channel and exact bot mentions before
 dispatch. Use the [staged inventory tests](#test-the-staged-inventory) to
-test the installed build. The following comparison uses stock Hermes.
+test the installed build. The [three-guest rehearsal](rehearsal.md) runs the
+same matrix on all three profiles and follows it with real gateway tool
+calls against isolated fixtures. The following comparison uses stock Hermes.
 
 ## Stock behavior
 

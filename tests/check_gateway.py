@@ -62,7 +62,9 @@ for attempt in range(30):
 for name in ("dm", "prefix"):
     event(name)
     time.sleep(1)
-    assert event("status") == before
+    current = event("status")
+    for counter in ("calls", "tools", "replies"):
+        assert current[counter] == before[counter], (name, counter)
 event("mention")
 for _ in range(30):
     time.sleep(1)

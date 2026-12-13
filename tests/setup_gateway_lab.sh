@@ -3,8 +3,8 @@
 # The VM will trust a new local certificate. Destroy it after testing.
 set -eu
 case "${1:-}" in
-    atlas|boreal) ;;
-    *) echo "Usage: sh tests/setup_gateway_lab.sh atlas|boreal observer@lab-guest" >&2; exit 1 ;;
+    atlas|boreal|cirrus) ;;
+    *) echo "Usage: sh tests/setup_gateway_lab.sh atlas|boreal|cirrus observer@lab-guest" >&2; exit 1 ;;
 esac
 case "${2:-}" in
     observer@?*) ;;
@@ -13,6 +13,7 @@ esac
 ssh "$2" 'test ! -e /usr/local/share/ca-certificates/sysops-fixture.crt &&
     test "$(systemctl show -p UnitFileState --value hermes-sysops)" = disabled &&
     test "$(systemctl show -p ActiveState --value hermes-sysops)" = inactive'
+ssh "$2" 'cat > fleet_model.py' < tests/fleet_model.py
 ssh "$2" 'cat > gateway_fixture.py' < tests/gateway_fixture.py
 ssh "$2" 'sudo install -m 0644 /dev/stdin /etc/hermes-sysops/probe.py' < tests/service_diagnostics.py
 ssh "$2" "sh -se -- $1" <<'LAB'

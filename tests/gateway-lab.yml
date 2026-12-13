@@ -18,3 +18,4 @@ hermes_observers:
   hosts:
     atlas:
     boreal:
+    cirrus:
