@@ -41,4 +41,8 @@ You can keep all guidance at the repository root. If component guidance helps, p
 
 ## Project-specific human notes
 
-Add any local onboarding commands or project-specific review instructions here. This section is never overwritten by `$sdlc bootstrap`.
+When reviewing an Ansible change, check what the agent can actually do after provisioning. Look for evidence from a disposable host that the gateway runs unprivileged after reboot, a second run leaves the system unchanged and local memory survives a configuration update.
+
+For Mattermost changes, ask for one successful threaded reply to an authorized mention and evidence that disallowed requests never reached inference or tools. The [technology policy](TECHNOLOGY.md) explains why direct messages need a separate check.
+
+Keep real inventory and secrets outside this public repository. Approve any rollout separately from a documentation or role merge.

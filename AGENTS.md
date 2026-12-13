@@ -17,4 +17,7 @@ This repository uses **Stefan's Development Lifecycle**, the user-installed Code
 
 ## Project-specific agent guidance
 
-Add repository-specific build/test commands, architecture constraints, security boundaries, and operational safeguards here. This section is never overwritten by `$sdlc bootstrap`.
+- Follow [TECHNOLOGY.md](TECHNOLOGY.md) for the runtime permissions and test strategy. Keep Ansible provisioning privileges separate from the Hermes account.
+- Use synthetic hosts and dummy credentials in examples and tests. Never include private inventory, live tokens or unsanitized diagnostic output in Git, issues or PRs.
+- Test role changes on disposable systemd hosts. Report which checks ran, whether a second playbook run changed anything and which behaviors remain unverified. Live runs require separate approval.
+- For messaging changes, verify rejection before inference or tool use. Include a direct message from an authorized human in the negative tests.
