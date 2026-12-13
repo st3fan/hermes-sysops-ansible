@@ -65,6 +65,36 @@ class InventoryTests(unittest.TestCase):
             )
             self.assertCountEqual(unchanged, [limit] if limit else group["hosts"])
 
+    def test_gateway_review(self):
+        review = yaml.safe_load((ROOT / "tests/gateway-lab.yml").read_text())[
+            "hermes_observers"
+        ]["vars"]
+        self.play(shared=review)
+        self.play(
+            shared={"hermes_sysops_gateway_enabled": "false"}, error="YAML boolean"
+        )
+        self.play(
+            shared={"hermes_sysops_gateway_enabled": True},
+            error="Gateway activation requires",
+        )
+        for field, value in [
+            ("evidence", ""),
+            ("litellm_errors", "failed"),
+            ("proxy_errors", None),
+            ("model", "other-model"),
+            ("commit", "other-release"),
+            ("litellm_url", "https://elsewhere.invalid"),
+            ("admission", "failed"),
+            ("mattermost_url", "https://elsewhere.invalid"),
+            ("channel_id", "anotherchannel"),
+        ]:
+            with self.subTest(field=field):
+                override = {**review["hermes_sysops_gateway_review"], field: value}
+                self.play(
+                    shared={**review, "hermes_sysops_gateway_review": override},
+                    error="Gateway activation requires",
+                )
+
     def test_repeat_and_limit(self):
         self.play()
         self.play()
