@@ -1,0 +1,59 @@
+---
+- name: Read target platform facts
+  ansible.builtin.setup:
+    gather_subset: ["!all", "!min", distribution, service_mgr, architecture]
+
+- name: Verify target and release pins
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution in ['Debian', 'Ubuntu']
+      - ansible_facts.service_mgr == 'systemd'
+      - ansible_facts.architecture in ['aarch64', 'x86_64']
+      - hermes_sysops_release.tag is match('^v[0-9]+\.[0-9]+\.[0-9]+\Z')
+      - hermes_sysops_release.commit is match('^[0-9a-f]{40}\Z')
+      - hermes_sysops_release.installer_sha256 is match('^[0-9a-f]{64}\Z')
+    quiet: true
+    fail_msg: Use a Debian or Ubuntu systemd host and a reviewed release tag, commit and installer SHA-256.
+
+- name: Reject conflicts before modifying the target
+  ansible.builtin.script:
+    cmd: check_account.py
+    executable: /usr/bin/python3
+  changed_when: false
+  check_mode: false
+
+- name: Install native build and privilege separation prerequisites
+  ansible.builtin.apt:
+    name: [acl, ca-certificates, curl, git, libatomic1, tar]
+    state: present
+    cache_valid_time: 3600
+    install_recommends: false
+
+- name: Create the private system group
+  ansible.builtin.group:
+    name: hermes
+    system: true
+
+- name: Create a non-login system user
+  ansible.builtin.user:
+    name: hermes
+    system: true
+    group: hermes
+    create_home: false
+    home: /var/lib/hermes
+    shell: /usr/sbin/nologin
+    password_lock: true
+
+- name: Give Hermes a private home
+  ansible.builtin.file:
+    path: /var/lib/hermes
+    state: directory
+    owner: hermes
+    group: hermes
+    mode: "0700"
+
+- name: Confirm effective identity and sudo policy before running any upstream code
+  ansible.builtin.script:
+    cmd: check_account.py
+    executable: /usr/bin/python3
+  changed_when: false

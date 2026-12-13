@@ -4,14 +4,16 @@ Prepare a Linux host to answer operational questions in a private Mattermost
 channel through its own unprivileged Hermes agent. See the [objective](OBJECTIVE.md)
 and [technology policy](TECHNOLOGY.md).
 
-**Current scope** — the `hermes_sysops` role validates inventory on the controller.
-It makes no remote changes, installs no software and starts no services. Keep
-messaging disabled until the [mention check](tests/README.md) is resolved.
+**Current scope** — `site.yml` provisions a dedicated system account and installs
+the native Hermes CLI. It leaves the gateway stopped. The role does not deploy
+bot or inference credentials. Messaging remains blocked by the
+[mention check](tests/README.md).
 
 ## Try the example
 
 Run from the repository root with Ansible Core. The example contains three
-fictional hosts, reserved domain names and dummy secrets. These checks work offline.
+fictional hosts, reserved domain names and dummy secrets. Use the validation tag
+to stay offline. Without it, the playbook installs software.
 
 ```sh
 ansible-playbook -i examples/inventory.yml site.yml --syntax-check
@@ -53,6 +55,48 @@ The role compares the resolved inventory values under the playbook's default
 linear execution. It cannot check account ownership, channel privacy, token
 validity or model availability offline.
 
+## Native installation
+
+Use an SSH account with Ansible privilege escalation on a Debian or Ubuntu
+systemd host. The role supports the upstream Linux x86-64 and ARM64 toolchain
+layouts. The installation needs APT, GitHub and Python package downloads.
+Only use approved targets. After validation, install on one disposable guest
+with the following command.
+
+```sh
+ansible-playbook -i "$HOME/hermes-private/hosts.yml" site.yml --limit atlas
+```
+
+Check mode skips the unprivileged installation phase. Use a disposable VM
+for a full installation test.
+
+Ansible uses root for OS packages and account provisioning. It checks existing
+identities and paths before adopting them. The `hermes` account has a locked
+password, `/usr/sbin/nologin`, a private primary group, no supplementary groups
+and a `0700` home. The checks assume the usual Debian and Ubuntu system UID/GID
+range below 1000. If a check fails, inspect the conflict before retrying. Do not
+remove existing user data to force a match.
+
+The unprivileged account fetches the selected tag and checks the commit,
+tracked files and installer digest before building the CLI. The build uses
+the upstream installer’s Python bootstrap stage and the frozen core dependency
+set. A temporary profile and disabled lazy plugin installs keep the CLI check
+away from persistent memory. Only a verified release becomes `current`.
+
+| Path under `/var/lib/hermes` | Contents |
+| --- | --- |
+| `.hermes/` | Persistent host profile, memory and skills |
+| `releases/<commit>/` | Git checkout, build tools and Python environment |
+| `current/.venv/bin/hermes` | Selected CLI, to be run only as `hermes` |
+
+To change versions, review the tag, full commit and installer SHA-256 together
+in the [role defaults](roles/hermes_sysops/defaults/main.yml). Check that the
+bootstrap still supplies the expected uv version and repeat the admission tests.
+Reapply the playbook with the reviewed pins. Prior releases are retained for
+explicit rollback. The agent can write its own files, so never invoke the
+installed CLI as root. Source checks do not attest to the entire virtual
+environment or prevent later changes by the account.
+
 ## Test the role
 
 Use an isolated Python environment with Ansible Core, ansible-lint and PyYAML.
@@ -86,16 +130,17 @@ hermes_observers:
       ansible_host: 192.0.2.11
 ```
 
-Run the following twice. The second inventory overrides the connection details
-while keeping the example's synthetic inputs. The test play reads distribution
-and service manager facts over SSH after validation.
+Run the following twice. The second inventory overrides connection details
+while keeping the example's synthetic inputs. This test **installs Hermes**
+and needs an administrative SSH account on both disposable guests.
 
 ```sh
 ansible-playbook -i examples/inventory.yml -i "$HOME/hermes-lab.yml" \
   tests/systemd.yml --limit atlas,boreal
 ```
 
-Expect both distributions, systemd, and zero changes or failures on each run.
-Reboot only the disposable guests from their VM consoles, wait for SSH and
-repeat the command. This checks connectivity and repeatability. Agent startup
-and memory persistence will require an installed service.
+Expect changes on the first run and zero on the second. The test checks home
+permissions, the selected revision, background processes and listening sockets.
+Reboot the guests from their VM consoles and repeat the test. No gateway
+should start. See [installation checks](tests/installation.md) for failure and
+state preservation cases.

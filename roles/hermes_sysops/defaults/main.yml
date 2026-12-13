@@ -1,0 +1,6 @@
+---
+# Change these together after reviewing and testing a new upstream revision.
+hermes_sysops_release:
+  tag: v1.0.3
+  commit: "0d1146454c1f98757ec420f14ab480c29dc8367e"
+  installer_sha256: "834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39"

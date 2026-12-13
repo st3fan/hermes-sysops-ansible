@@ -2,3 +2,21 @@
 - name: Validate observer inventory before provisioning
   ansible.builtin.import_tasks: validate.yml
   tags: [always, hermes_sysops_validate]
+
+- name: Prepare the dedicated service account
+  ansible.builtin.import_tasks: account.yml
+  become: true
+
+- name: Install and verify Hermes without provisioning privileges
+  ansible.builtin.import_tasks: install.yml
+  become: true
+  become_user: hermes
+  # A simulated account cannot run Git or verify an absent checkout.
+  when: not ansible_check_mode
+  environment:
+    HOME: /var/lib/hermes
+    HERMES_HOME: /var/lib/hermes/.hermes
+    HERMES_DISABLE_LAZY_INSTALLS: "1"
+    GIT_TERMINAL_PROMPT: "0"
+  vars:
+    hermes_sysops_release_dir: "/var/lib/hermes/releases/{{ hermes_sysops_release.commit }}"
