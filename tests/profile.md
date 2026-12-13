@@ -86,3 +86,36 @@ guests afterwards because upstream diagnostic files may contain the fixture.
 check_profile observer@debian-lab atlas echo
 check_profile observer@ubuntu-lab boreal echo
 ```
+
+## Required LiteLLM check before activation
+
+LiteLLM and any intervening proxy must sanitize error responses. Keep the
+gateway disabled until this has been verified on the intended route. Require
+fresh evidence after changes to the endpoint, proxy, authentication policy
+or runtime. Keep raw responses and private endpoints out of reports.
+
+With separate authorization to contact the target, run this check from
+the intended network with the normal trusted CA configuration. Set the
+variables outside Git. Use the exact generic authentication failure message
+approved for the endpoint. Never copy a dynamic, key-bearing error into
+the expected value.
+
+```sh
+export SYSOPS_TEST_BASE=https://models.example.invalid/v1
+export SYSOPS_TEST_MODEL=example-model
+export SYSOPS_TEST_ERROR='Invalid API key'
+python3 tests/litellm_errors.py
+```
+
+The script generates invalid bearer keys. It sends a synthetic one-token
+chat request and a model metadata request over HTTPS. An endpoint that
+accepts invalid keys could run inference. The check requires HTTP 401 on
+both paths with the reviewed JSON error message. It fails on redirects,
+unreachable routes and recognizable key fragments. It prints no response
+body. The role never runs this network check during provisioning.
+
+This covers invalid credentials. Also verify sanitized upstream failures
+and proxy-generated errors in an isolated deployment with dummy credentials.
+Check the response, Hermes reports, logs and session dumps privately. Record
+the tested route and version privately, and only the sanitized outcome in
+the deployment review. Missing or failed evidence blocks activation.
