@@ -11,6 +11,10 @@ including [provider error checks](tests/profile.md) and
 [Mattermost admission tests](tests/README.md). Live deployment needs separate
 approval.
 
+Use the [operator runbook](OPERATIONS.md) for staging, verification, rotation
+and recovery. The [three-guest rehearsal](tests/rehearsal.md) records what
+the isolated systemd tests established and what still needs a live pilot.
+
 ## Try the example
 
 Run from the repository root with Ansible Core. The example contains three
