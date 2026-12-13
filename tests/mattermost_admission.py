@@ -23,7 +23,7 @@ async def probe(mode):
     from persistence_assembly import close_stores_under
     from plugins.platforms.mattermost.adapter import MattermostAdapter
 
-    rendered = mode in ("atlas", "boreal")
+    rendered = mode in ("atlas", "boreal", "cirrus")
     bot = mode if rendered else "resident"
     human = "exampleoperator" if rendered else "human"
     channel_id = "exampleprivatechannel" if rendered else "ops"
@@ -218,7 +218,8 @@ async def probe(mode):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "mode", choices=["baseline", "disabled", "mixed", "group", "atlas", "boreal"]
+        "mode",
+        choices=["baseline", "disabled", "mixed", "group", "atlas", "boreal", "cirrus"],
     )
     mode = parser.parse_args().mode
     source = Path.home() / ".hermes"
@@ -238,7 +239,7 @@ def main():
             MATTERMOST_ALLOW_BOTS="none",
             MATTERMOST_BOT_USERS="peer",
         )
-        if mode in ("atlas", "boreal"):
+        if mode in ("atlas", "boreal", "cirrus"):
             from dotenv import dotenv_values
 
             # Use the actual staged policy in an isolated gateway profile.
