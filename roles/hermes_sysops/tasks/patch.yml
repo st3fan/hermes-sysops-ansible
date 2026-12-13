@@ -1,0 +1,35 @@
+---
+- name: Hash the source file before patching
+  ansible.builtin.stat:
+    path: "{{ hermes_sysops_release_dir }}/{{ hermes_sysops_patch_target }}"
+    checksum_algorithm: sha256
+  register: hermes_sysops_source
+
+- name: Require the reviewed patch and a known source digest
+  ansible.builtin.assert:
+    that:
+      - hermes_sysops_source.stat.isreg | default(false)
+      - hermes_sysops_source.stat.checksum in [hermes_sysops_patch_hashes.original, hermes_sysops_patch_hashes.result]
+      - >-
+        lookup('ansible.builtin.file', hermes_sysops_patch_file, rstrip=false) | hash('sha256')
+        == hermes_sysops_patch_hashes.patch
+    fail_msg: Unexpected source or patch for {{ hermes_sysops_patch_target }}. Review the release and patch digests.
+    quiet: true
+
+- name: Apply the verified patch once as hermes
+  ansible.builtin.command:
+    argv: [git, apply, --whitespace=error, "-"]
+    chdir: "{{ hermes_sysops_release_dir }}"
+    stdin: "{{ lookup('ansible.builtin.file', hermes_sysops_patch_file, rstrip=false) }}"
+    stdin_add_newline: false
+  when: hermes_sysops_source.stat.checksum == hermes_sysops_patch_hashes.original
+  changed_when: true
+
+- name: Require the reviewed result before executing Hermes
+  ansible.builtin.stat:
+    path: "{{ hermes_sysops_release_dir }}/{{ hermes_sysops_patch_target }}"
+    checksum_algorithm: sha256
+  register: hermes_sysops_patched
+  failed_when: >-
+    not (hermes_sysops_patched.stat.isreg | default(false)) or
+    hermes_sysops_patched.stat.checksum != hermes_sysops_patch_hashes.result
