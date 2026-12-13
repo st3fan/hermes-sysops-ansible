@@ -65,3 +65,52 @@ The [role](../roles/hermes_sysops/tasks/install.yml) verifies the pinned
 installer in the checkout and runs its `venv` stage as `hermes`. It builds
 the same frozen core environment as this probe, without the full installer's
 application builds or profile setup. See the [installation checks](installation.md).
+
+## Test the staged inventory
+
+Run the [systemd smoke test](../README.md#disposable-systemd-hosts) on
+fresh guests with only example credentials. Use the lab SSH destinations
+below as placeholders. Run each check from the repository root. The first
+command reads the effective policy and exercises the installed adapter's
+mention filter offline. The second uses the staged configuration in a fresh
+temporary profile. Run both independently even when the first fails.
+
+```sh
+verify_policy() {
+    ssh "$1" "sudo -Hu hermes sh -ec 'cd /var/lib/hermes &&
+      export HERMES_HOME=/var/lib/hermes/.hermes HERMES_DISABLE_LAZY_INSTALLS=1 &&
+      exec current/.venv/bin/python -I - verify $2 exampleprivatechannel \
+      exampleoperator https://chat.example.invalid'" \
+      < roles/hermes_sysops/files/check_mattermost.py
+}
+verify_events() {
+    ssh "$1" "sudo -Hu hermes sh -ec 'cd /var/lib/hermes &&
+      exec current/.venv/bin/python -I - $2'" < tests/mattermost_admission.py
+}
+
+verify_policy observer@debian-lab atlas
+verify_events observer@debian-lab atlas
+verify_policy observer@ubuntu-lab boreal
+verify_events observer@ubuntu-lab boreal
+```
+
+The staged tests simulate an outbound WebSocket, verify the authentication
+challenge and inject synthetic events. HTTP calls, model turns and tools
+are test doubles. Both a top-level mention and a mentioned thread reply must
+produce one turn and one post in the correct thread. The other events must
+produce zero calls and posts. Rejected files must cause zero downloads.
+The original four modes above characterize the unmodified source. The
+inventory modes **require** the longer username to be rejected.
+
+The role runs the checker in `stage` mode. It verifies the strict effective
+policy without authorizing startup. The `verify` mode additionally checks
+exact mentions. Do not enable the gateway if either check fails. Repeat
+against the same effective environment before startup and after upgrades.
+
+For negative tests on disposable profiles, repeat the verifier with
+`MATTERMOST_ALLOWED_USERS`, `GATEWAY_ALLOWED_USERS`, either allow-all flag or
+`MATTERMOST_FREE_RESPONSE_CHANNELS` set. Each must fail in stage mode too.
+Repeat with a fixture `mattermost-approved.json` in each of `pairing/` and
+`platforms/pairing/`. Provisioning must stop and preserve each file. The
+gateway does not need a home channel for event replies. Setting one caused
+a warning post on a rejected DM in this test.

@@ -146,7 +146,10 @@ def main():
         probe(args.host, args.mode)
     assert "synthetic-" not in output.getvalue()
     for path in PROFILE.rglob("*"):
-        if path.is_file() and path != PROFILE / ".env":
+        if path.is_file() and path not in (
+            PROFILE / ".env",
+            PROFILE / "mattermost.env",
+        ):
             assert b"synthetic-" not in path.read_bytes()
     print(f"{args.host} {args.mode} passed")
 

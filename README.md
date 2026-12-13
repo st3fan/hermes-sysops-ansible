@@ -6,15 +6,15 @@ and [technology policy](TECHNOLOGY.md).
 
 **Current scope** — `site.yml` provisions a dedicated system account and installs
 the native Hermes CLI. It writes a host persona, LiteLLM configuration and
-private inference key. It leaves the gateway stopped and the bot token off the
-host. Keep activation blocked pending the [mention check](tests/README.md)
+private inference key. It stages the bot token separately and leaves the
+gateway stopped. Keep activation blocked pending the [mention check](tests/README.md)
 and [provider error checks](tests/profile.md).
 
 ## Try the example
 
 Run from the repository root with Ansible Core. The example contains three
 fictional hosts, reserved domain names and dummy secrets. Use the validation tag
-to stay offline. Without it, the playbook installs software and writes the inference key.
+to stay offline. Without it, the playbook installs software and writes both credentials.
 
 ```sh
 ansible-playbook -i examples/inventory.yml site.yml --syntax-check
@@ -106,7 +106,7 @@ alphanumeric first character. The bot identity may differ. The persona asks
 for dated local observations and forbids intervention. It cannot constrain
 the account's permissions.
 
-Ansible writes three files as `hermes` in `/var/lib/hermes/.hermes`, mode
+Ansible writes four files as `hermes` in `/var/lib/hermes/.hermes`, mode
 `0600`. The role refuses links and existing files without its management
 header. Inspect conflicts manually before adopting an existing profile.
 Reapplying replaces managed files, including manual edits, and preserves
@@ -125,11 +125,32 @@ plugins and account state.
   bearer key made of letters, digits, `.`, `_`, `~`, `+`, `/` or `-` with
   optional trailing `=` padding. Rotate it by changing private inventory
   and reapplying. Ansible suppresses template output and diffs.
+- `mattermost.env` holds the bot token and server URL separately from the
+  environment loaded by the CLI. The file is inert until explicitly loaded.
+  The token follows the same format as the inference key. Use an HTTPS
+  server name with an optional port and simple base path.
 
-The local shell runs as the same user and can read this key. Local memory
+The local shell runs as the same user and can read both credentials. Local memory
 and skill descriptions may enter model requests. Store only sanitized
 observations. Verify that LiteLLM and any proxy keep credentials out of
 error responses before enabling any agent. Never use a live key for testing.
+
+## Mattermost staging
+
+Use one private channel ID, explicit human user IDs and a distinct bot for
+each host. The role renders group-only authorization, disabled DMs, mandatory
+mentions, no bot admission and threaded replies. It omits the home channel
+because a rejected DM can otherwise trigger a warning post there.
+
+The offline check loads the rendered settings as `hermes` and rejects
+competing authorization, unexpected configuration and existing Mattermost
+pairing files. Review conflicts manually. Never delete pairing state to
+force a successful run. Never source an account-writable file as root.
+
+Provisioning does not establish messaging safety. The [admission tests](tests/README.md)
+include an explicit pre-activation check. Keep the gateway stopped until it
+passes, the full event matrix passes, and the deployed permissions, bot
+identities, channel privacy and LiteLLM error handling have been verified.
 
 ## Test the role
 

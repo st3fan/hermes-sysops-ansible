@@ -16,3 +16,11 @@ memory:
 auxiliary:
   background_review:
     enabled: false
+mattermost:
+  dm_policy: disabled
+  group_allow_from: {{ hermes_sysops_human_ids | to_json }}
+  allowed_channels: [{{ hermes_sysops_channel_id | to_json }}]
+  require_mention: true
+  free_response_channels: []
+  allow_bots: none
+  reply_mode: thread
