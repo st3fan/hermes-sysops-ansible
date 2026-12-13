@@ -59,8 +59,9 @@ The [mention check](https://github.com/NousResearch/hermes-agent/blob/0d1146454c
 
 A server-side policy would require administrative control and separate end-to-end evidence. A filtering service would add another credential holder and operational dependency. A custom [pre-dispatch hook](https://github.com/NousResearch/hermes-agent/blob/0d1146454c1f98757ec420f14ab480c29dc8367e/gateway/run_inbound_hooks.py#L127-L160) can skip a turn, but exceptions allow processing to continue. Do not use it as the sole enforcement mechanism. Seek approval before adding a service or maintaining a patched build.
 
-## Native installation candidate
+## Native installation
 
-For provisioning, stage the [upstream installer](https://github.com/NousResearch/hermes-agent/blob/0d1146454c1f98757ec420f14ab480c29dc8367e/scripts/install.sh) from the reviewed commit and verify its SHA-256 (`834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39`) before running it as the unprivileged account. Use `--commit "$pin" --non-interactive --no-gateway-service --skip-browser --skip-computer-use`. Verify the installed HEAD before use. Keep systemd ownership with the operator. The foreground invocation is `hermes gateway run --external-supervisor`.
-
-The [source installer](https://github.com/NousResearch/hermes-agent/blob/0d1146454c1f98757ec420f14ab480c29dc8367e/apps/docs/content/en/getting-started/installation.md#L194-L221) needs Git, curl, tar and SHA-256 utilities. Provision CA certificates and `libatomic1` for managed Node on these Linux targets. The runtime uses Python 3.14 and the pinned core includes aiohttp. The tests exercised the frozen source environment and CLI help. Validate the installer, service permissions and startup separately on disposable systemd hosts.
+The [role](../roles/hermes_sysops/tasks/install.yml) verifies the pinned
+installer in the checkout and runs its `venv` stage as `hermes`. It builds
+the same frozen core environment as this probe, without the full installer's
+application builds or profile setup. See the [installation checks](installation.md).

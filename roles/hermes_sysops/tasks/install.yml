@@ -1,0 +1,114 @@
+---
+- name: Check runtime capabilities and privileged sockets as the service user
+  ansible.builtin.shell: |
+    set -euo pipefail
+    test "$(id -un)" = hermes
+    test "$(id -Gn)" = hermes
+    if grep -Eq '^Cap(Eff|Prm|Amb):.*[1-9a-fA-F]' /proc/self/status; then
+      echo 'Unexpected Linux capabilities for hermes' >&2
+      exit 1
+    fi
+    for socket in /run/docker.sock /run/containerd/containerd.sock /run/podman/podman.sock \
+                  /run/libvirt/libvirt-sock /var/lib/lxd/unix.socket /var/snap/lxd/common/lxd/unix.socket; do
+      if test -w "$socket"; then
+        echo "Unexpected write access to $socket" >&2
+        exit 1
+      fi
+    done
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Separate private state and release trees
+  ansible.builtin.file:
+    path: "/var/lib/hermes/{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: [.hermes, releases]
+
+- name: Fetch the selected upstream tag into a separate release
+  ansible.builtin.git:
+    repo: https://github.com/NousResearch/hermes-agent.git
+    dest: "{{ hermes_sysops_release_dir }}"
+    version: "{{ hermes_sysops_release.tag }}"
+    depth: 1
+    recursive: false
+    update: false
+
+- name: Read the installed revision
+  ansible.builtin.command:
+    argv: [git, rev-parse, --verify, HEAD]
+    chdir: "{{ hermes_sysops_release_dir }}"
+  register: hermes_sysops_head
+  changed_when: false
+
+- name: Reject changes to tracked release files
+  ansible.builtin.command:
+    argv: [git, diff, --exit-code, --stat, HEAD, --]
+    chdir: "{{ hermes_sysops_release_dir }}"
+  changed_when: false
+
+- name: Hash the installer before execution
+  ansible.builtin.stat:
+    path: "{{ hermes_sysops_release_dir }}/scripts/install.sh"
+    checksum_algorithm: sha256
+  register: hermes_sysops_installer
+
+- name: Require the reviewed commit and installer checksum
+  ansible.builtin.assert:
+    that:
+      - hermes_sysops_head.stdout == hermes_sysops_release.commit
+      - hermes_sysops_installer.stat.isreg | default(false)
+      - hermes_sysops_installer.stat.checksum == hermes_sysops_release.installer_sha256
+    fail_msg: Hermes integrity check failed. Review the release pins and checkout before retrying.
+    quiet: true
+
+- name: Bootstrap the pinned uv toolchain and Python without installing services
+  ansible.builtin.command:
+    argv:
+      - /bin/bash
+      - scripts/install.sh
+      - --stage
+      - venv
+      - --dir
+      - "{{ hermes_sysops_release_dir }}"
+      - --non-interactive
+      - --no-gateway-service
+      - --skip-browser
+      - --skip-computer-use
+    chdir: "{{ hermes_sysops_release_dir }}"
+    creates: "{{ hermes_sysops_release_dir }}/.venv/bin/hermes"
+  environment:
+    HERMES_RUNTIME_DIR: "{{ hermes_sysops_release_dir }}/.tools"
+
+- name: Build the native CLI from the frozen core dependency set
+  ansible.builtin.command:
+    argv:
+      - ".tools/uv-0.13.5-linux-{{ (ansible_facts.architecture == 'aarch64') | ternary('arm64', 'x64') }}/uv"
+      - sync
+      - --frozen
+      - --no-dev
+      - --python
+      - "3.14"
+    chdir: "{{ hermes_sysops_release_dir }}"
+    creates: "{{ hermes_sysops_release_dir }}/.venv/bin/hermes"
+
+# Even help can initialize state. Keep the probe away from real profiles.
+- name: Load gateway help as hermes with a disposable profile
+  ansible.builtin.shell: |
+    set -eu
+    probe=$(mktemp -d)
+    trap 'rm -rf -- "$probe"' EXIT
+    HOME="$probe" HERMES_HOME="$probe/.hermes" .venv/bin/hermes gateway run --help
+  args:
+    chdir: "{{ hermes_sysops_release_dir }}"
+  register: hermes_sysops_help
+  changed_when: false
+  failed_when: hermes_sysops_help.rc != 0 or '--external-supervisor' not in hermes_sysops_help.stdout
+
+- name: Select only the verified release
+  ansible.builtin.file:
+    src: "{{ hermes_sysops_release_dir }}"
+    dest: /var/lib/hermes/current
+    state: link
+    follow: false

@@ -1,18 +1,54 @@
 ---
-- name: Validate the inventory
+- name: Install without activating the gateway
   ansible.builtin.import_playbook: ../site.yml
 
-- name: Check disposable targets over SSH
+- name: Verify native installations on disposable hosts
   hosts: hermes_observers
   gather_facts: false
+  become: true
+  vars_files:
+    - ../roles/hermes_sysops/defaults/main.yml
   tasks:
-    - name: Read distribution and service manager
-      ansible.builtin.setup:
-        gather_subset: ["!all", "!min", distribution, service_mgr]
+    - name: Check the installed home
+      ansible.builtin.stat:
+        path: /var/lib/hermes
+      register: hermes_home
 
-    - name: Verify a supported systemd host
+    - name: Read the selected commit as the runtime account
+      ansible.builtin.command:
+        argv: [git, rev-parse, HEAD]
+        chdir: /var/lib/hermes/current
+      become: true
+      become_user: hermes
+      register: hermes_commit
+      changed_when: false
+
+    - name: Verify private home and active revision
       ansible.builtin.assert:
         that:
-          - ansible_facts.distribution in ['Debian', 'Ubuntu']
-          - ansible_facts.service_mgr == 'systemd'
-        success_msg: "{{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }} with systemd"
+          - hermes_home.stat.isdir
+          - hermes_home.stat.mode == '0700'
+          - hermes_home.stat.pw_name == 'hermes'
+          - hermes_home.stat.gr_name == 'hermes'
+          - hermes_commit.stdout == hermes_sysops_release.commit
+        success_msg: "{{ ansible_facts.distribution }} has the selected Hermes revision"
+
+    - name: Expect no running gateway or background plugin installer
+      ansible.builtin.command:
+        argv: [pgrep, -u, hermes, -f, 'hermes.*(gateway|default_plugins)']
+      register: hermes_processes
+      changed_when: false
+      failed_when: hermes_processes.rc != 1
+
+    - name: Inspect listening TCP and UDP sockets
+      ansible.builtin.command:
+        argv: [ss, -H, -lntue]
+      changed_when: false
+      register: hermes_sockets
+      no_log: true
+
+    - name: Expect no listeners owned by the runtime account
+      ansible.builtin.assert:
+        that:
+          - hermes_sockets.stdout is not search('uid:' ~ hermes_home.stat.uid ~ '\b')
+        quiet: true
