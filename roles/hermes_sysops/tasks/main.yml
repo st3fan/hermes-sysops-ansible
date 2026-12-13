@@ -20,3 +20,11 @@
     GIT_TERMINAL_PROMPT: "0"
   vars:
     hermes_sysops_release_dir: "/var/lib/hermes/releases/{{ hermes_sysops_release.commit }}"
+
+- name: Configure the private observer profile without starting Hermes
+  ansible.builtin.import_tasks: profile.yml
+  become: true
+  become_user: hermes
+  when: not ansible_check_mode
+  vars:
+    hermes_sysops_profile: /var/lib/hermes/.hermes

@@ -5,15 +5,16 @@ channel through its own unprivileged Hermes agent. See the [objective](OBJECTIVE
 and [technology policy](TECHNOLOGY.md).
 
 **Current scope** — `site.yml` provisions a dedicated system account and installs
-the native Hermes CLI. It leaves the gateway stopped. The role does not deploy
-bot or inference credentials. Messaging remains blocked by the
-[mention check](tests/README.md).
+the native Hermes CLI. It writes a host persona, LiteLLM configuration and
+private inference key. It leaves the gateway stopped and the bot token off the
+host. Keep activation blocked pending the [mention check](tests/README.md)
+and [provider error checks](tests/profile.md).
 
 ## Try the example
 
 Run from the repository root with Ansible Core. The example contains three
 fictional hosts, reserved domain names and dummy secrets. Use the validation tag
-to stay offline. Without it, the playbook installs software.
+to stay offline. Without it, the playbook installs software and writes the inference key.
 
 ```sh
 ansible-playbook -i examples/inventory.yml site.yml --syntax-check
@@ -67,7 +68,7 @@ with the following command.
 ansible-playbook -i "$HOME/hermes-private/hosts.yml" site.yml --limit atlas
 ```
 
-Check mode skips the unprivileged installation phase. Use a disposable VM
+Check mode skips the unprivileged installation and profile tasks. Use a disposable VM
 for a full installation test.
 
 Ansible uses root for OS packages and account provisioning. It checks existing
@@ -96,6 +97,39 @@ Reapply the playbook with the reviewed pins. Prior releases are retained for
 explicit rollback. The agent can write its own files, so never invoke the
 installed CLI as root. Source checks do not attest to the entire virtual
 environment or prevent later changes by the account.
+
+## Private observer profile
+
+The inventory alias names the machine in `SOUL.md`. Use a simple hostname
+such as `atlas`, with letters, digits, dots, underscores or hyphens and an
+alphanumeric first character. The bot identity may differ. The persona asks
+for dated local observations and forbids intervention. It cannot constrain
+the account's permissions.
+
+Ansible writes three files as `hermes` in `/var/lib/hermes/.hermes`, mode
+`0600`. The role refuses links and existing files without its management
+header. Inspect conflicts manually before adopting an existing profile.
+Reapplying replaces managed files, including manual edits, and preserves
+the contents of `memories/` and `skills/`. Both directories are private
+(`0700`). Use a dedicated, clean profile to avoid inherited credentials,
+plugins and account state.
+
+- `SOUL.md` identifies the host and gives reporting instructions.
+- `config.yaml` selects the local terminal and one named Chat Completions
+  provider with no fallback. Use an HTTPS LiteLLM API base such as
+  `https://models.example.invalid/v1` and a model with at least 64,000
+  tokens of context for this pin. Avoid dollar signs in the model and URL
+  because Hermes expands environment references. Built-in operational
+  memory is enabled. User profiling and automatic background review are off.
+- `.env` holds `SYSOPS_LITELLM_API_KEY` and disables lazy installs. Use a
+  bearer key made of letters, digits, `.`, `_`, `~`, `+`, `/` or `-` with
+  optional trailing `=` padding. Rotate it by changing private inventory
+  and reapplying. Ansible suppresses template output and diffs.
+
+The local shell runs as the same user and can read this key. Local memory
+and skill descriptions may enter model requests. Store only sanitized
+observations. Verify that LiteLLM and any proxy keep credentials out of
+error responses before enabling any agent. Never use a live key for testing.
 
 ## Test the role
 
@@ -143,4 +177,5 @@ Expect changes on the first run and zero on the second. The test checks home
 permissions, the selected revision, background processes and listening sockets.
 Reboot the guests from their VM consoles and repeat the test. No gateway
 should start. See [installation checks](tests/installation.md) for failure and
-state preservation cases.
+state preservation cases. Run the [two-host profile tests](tests/profile.md)
+on fresh guests with synthetic inventory.

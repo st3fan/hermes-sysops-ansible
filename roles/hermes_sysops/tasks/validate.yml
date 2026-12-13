@@ -2,12 +2,14 @@
 - name: Require a bot identity and a model
   ansible.builtin.assert:
     that:
+      - inventory_hostname is match('^[a-zA-Z0-9][a-zA-Z0-9._-]*\Z')
       - hermes_sysops_identity | default(none) is string
       - hermes_sysops_identity is match('^[a-zA-Z0-9][a-zA-Z0-9._-]*\Z')
       - hermes_sysops_model | default(none) is string
       - hermes_sysops_model is match('^\S+\Z')
+      - "'$' not in hermes_sysops_model"
     quiet: true
-    fail_msg: Provide a bot identity without @ and a nonempty model name.
+    fail_msg: Provide a simple host alias, a bot identity without @ and a nonempty model name.
 
 - name: Require HTTPS service URLs without embedded credentials
   ansible.builtin.assert:
@@ -15,6 +17,7 @@
       - hermes_sysops_mattermost_url | default(none) is string
       - hermes_sysops_mattermost_url is match('^https://[^/@?#\s]+(/[^?#\s]*)?\Z')
       - hermes_sysops_litellm_url | default(none) is string
+      - "'$' not in hermes_sysops_litellm_url"
       - hermes_sysops_litellm_url is match('^https://[^/@?#\s]+(/[^?#\s]*)?\Z')
     quiet: true
     fail_msg: Provide HTTPS Mattermost and LiteLLM URLs without credentials or query strings.
@@ -41,13 +44,13 @@
           - hermes_sysops_bot_token | default(none) is string
           - hermes_sysops_bot_token is match('^\S+\Z')
           - hermes_sysops_litellm_key | default(none) is string
-          - hermes_sysops_litellm_key is match('^\S+\Z')
+          - hermes_sysops_litellm_key is match('^[a-zA-Z0-9._~+/-]+=*\Z')
         quiet: true
       no_log: true
   rescue:
     - name: Report incomplete credentials
       ansible.builtin.fail:
-        msg: Provide a nonempty bot token and LiteLLM key without whitespace for this host.
+        msg: Provide a nonempty bot token and a dotenv-safe LiteLLM bearer key without whitespace for this host.
 
 # Use the full play selection, including --limit, rather than the entire inventory.
 - name: Require distinct bot identities

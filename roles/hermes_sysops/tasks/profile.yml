@@ -1,0 +1,43 @@
+---
+- name: Refuse to replace unmanaged profile files or follow links
+  ansible.builtin.shell: |
+    set -eu
+    for name in config.yaml SOUL.md .env memories skills; do
+      if [ -L "$name" ]; then
+        echo "Review profile link $name before provisioning" >&2
+        exit 1
+      fi
+    done
+    for name in config.yaml SOUL.md .env; do
+      if [ -e "$name" ]; then
+        if [ ! -f "$name" ] || [ "$(head -n 1 "$name")" != '# Managed by hermes_sysops' ]; then
+          echo "Review unmanaged $name before provisioning the profile" >&2
+          exit 1
+        fi
+      fi
+    done
+  args:
+    chdir: "{{ hermes_sysops_profile }}"
+  changed_when: false
+
+- name: Keep host memories and skills private without replacing their contents
+  ansible.builtin.file:
+    path: "{{ hermes_sysops_profile }}/{{ item }}"
+    state: directory
+    follow: false
+    owner: hermes
+    group: hermes
+    mode: "0700"
+  loop: [memories, skills]
+
+- name: Render only the observer identity, provider settings and private environment
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ hermes_sysops_profile }}/{{ item }}"
+    owner: hermes
+    group: hermes
+    mode: "0600"
+    follow: false
+  loop: [SOUL.md, config.yaml, .env]
+  no_log: true
+  diff: false
